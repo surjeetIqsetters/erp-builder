@@ -1,0 +1,3621 @@
+// Real Estate ERP - Enterprise Grade Database Schema
+// Phase 1: Foundation - RBAC Core
+// This schema implements strict Role-Based Access Control
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./erp.db"
+}
+
+// ============================================
+// CORE RBAC MODELS
+// ============================================
+
+/// User account with authentication details
+model User {
+  id                String            @id @default(cuid())
+  email             String            @unique
+  passwordHash      String            @map("password_hash")
+  name              String
+  phone             String?
+  avatar            String?
+  isActive          Boolean           @default(true) @map("is_active")
+  emailVerified     DateTime?         @map("email_verified")
+  phoneVerified     DateTime?         @map("phone_verified")
+  lastLoginAt       DateTime?         @map("last_login_at")
+  failedLoginCount  Int               @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?         @map("locked_until")
+  passwordChangedAt DateTime?         @map("password_changed_at")
+  mustChangePassword Boolean          @default(false) @map("must_change_password")
+  twoFactorEnabled  Boolean           @default(false) @map("two_factor_enabled")
+  twoFactorSecret   String?           @map("two_factor_secret")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+  deletedAt         DateTime?         @map("deleted_at")
+
+  // Relations
+  userRoles         UserRole[]
+  sessions          Session[]
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]
+  profile           UserProfile?
+  preferences       UserPreference?
+  
+  // Role-specific profiles
+  employeeProfile   EmployeeProfile?
+  customerProfile   CustomerProfile?
+  channelPartnerProfile ChannelPartnerProfile?
+  vendorProfile     VendorProfile?
+  
+  // Customer relations
+  assignedCustomers Customer[]         @relation("CustomerAssignedTo")
+  customerAccount   Customer?
+  
+  // Task relations
+  assignedTasks     Task[]             @relation("TaskAssignedTo")
+  createdTasks      Task[]             @relation("TaskAssignedBy")
+  taskComments      TaskComment[]
+  
+  // Property/Project relations
+  propertyStatusHistory PropertyStatusHistory[]  @relation("UserPropertyStatusChanges")
+  projectDocuments     ProjectDocument[]     @relation("UserProjectDocuments")
+
+  @@index([email])
+  @@index([phone])
+  @@map("users")
+}
+
+/// User profile with personal details
+model UserProfile {
+  id                    String              @id @default(cuid())
+  userId                String              @unique @map("user_id")
+  salutation            String?
+  firstName             String?             @map("first_name")
+  lastName              String?             @map("last_name")
+  middleName            String?             @map("middle_name")
+  dateOfBirth           DateTime?           @map("date_of_birth")
+  gender                String?
+  nationality           String?
+  panNumber             String?             @map("pan_number")
+  aadhaarNumber         String?             @map("aadhaar_number")
+  passportNumber        String?             @map("passport_number")
+  maritalStatus         String?             @map("marital_status")
+  occupation            String?
+  companyName           String?             @map("company_name")
+  designation           String?
+  annualIncome          String?             @map("annual_income")
+  
+  // Address
+  permanentAddress      String?             @map("permanent_address")
+  permanentCity         String?             @map("permanent_city")
+  permanentState        String?             @map("permanent_state")
+  permanentPincode      String?             @map("permanent_pincode")
+  permanentCountry      String?             @map("permanent_country")
+  
+  communicationAddress  String?             @map("communication_address")
+  communicationCity     String?             @map("communication_city")
+  communicationState    String?             @map("communication_state")
+  communicationPincode  String?             @map("communication_pincode")
+  communicationCountry  String?             @map("communication_country")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+/// User preferences for UI and notifications
+model UserPreference {
+  id                    String              @id @default(cuid())
+  userId                String              @unique @map("user_id")
+  language              String              @default("en")
+  timezone              String              @default("Asia/Kolkata")
+  dateFormat            String              @default("DD/MM/YYYY") @map("date_format")
+  timeFormat            String              @default("12h") @map("time_format")
+  currency              String              @default("INR")
+  
+  // Notification preferences
+  emailNotifications    Boolean             @default(true) @map("email_notifications")
+  smsNotifications      Boolean             @default(true) @map("sms_notifications")
+  pushNotifications     Boolean             @default(true) @map("push_notifications")
+  whatsappNotifications Boolean             @default(false) @map("whatsapp_notifications")
+  
+  // UI preferences
+  theme                 String              @default("light")
+  sidebarCollapsed      Boolean             @default(false) @map("sidebar_collapsed")
+  dashboardLayout       String?             @map("dashboard_layout")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+/// Role definition with hierarchical support
+model Role {
+  id                    String              @id @default(cuid())
+  code                  String              @unique  // e.g., "SALES_EXECUTIVE"
+  name                  String              @unique  // Display name
+  description           String?
+  type                  RoleType            @default(INTERNAL)
+  level                 Int                 @default(0)  // Hierarchy level (lower = higher authority)
+  parentId              String?             @map("parent_id")
+  
+  isActive              Boolean             @default(true) @map("is_active")
+  isSystem              Boolean             @default(false) @map("is_system")  // Cannot be deleted
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  parent                Role?               @relation("RoleHierarchy", fields: [parentId], references: [id])
+  children              Role[]              @relation("RoleHierarchy")
+  rolePermissions       RolePermission[]
+  userRoles             UserRole[]
+
+  @@index([code])
+  @@index([type])
+  @@map("roles")
+}
+
+/// Permission definition with module grouping
+model Permission {
+  id                    String              @id @default(cuid())
+  code                  String              @unique  // e.g., "leads.create", "bookings.approve"
+  name                  String              // Display name
+  description           String?
+  module                String              // e.g., "leads", "bookings", "payments"
+  action                PermissionAction    // create, read, update, delete, approve, export, etc.
+  resource              String              // e.g., "lead", "booking", "payment"
+  
+  // Permission scope
+  scope                 PermissionScope     @default(OWN)  // OWN, TEAM, DEPARTMENT, ALL
+  
+  isActive              Boolean             @default(true) @map("is_active")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  rolePermissions       RolePermission[]
+
+  @@index([code])
+  @@index([module])
+  @@unique([module, action, resource])
+  @@map("permissions")
+}
+
+/// Many-to-many relationship between roles and permissions
+model RolePermission {
+  id                    String              @id @default(cuid())
+  roleId                String              @map("role_id")
+  permissionId          String              @map("permission_id")
+  
+  // Additional constraints
+  conditions            String?             // JSON conditions for dynamic permissions
+  createdAt             DateTime            @default(now()) @map("created_at")
+
+  role                  Role                @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission            Permission          @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+/// User-Role assignment (supports multiple roles per user)
+model UserRole {
+  id                    String              @id @default(cuid())
+  userId                String              @map("user_id")
+  roleId                String              @map("role_id")
+  
+  // Assignment metadata
+  assignedById          String?             @map("assigned_by_id")
+  assignedAt            DateTime            @default(now()) @map("assigned_at")
+  expiresAt             DateTime?           @map("expires_at")
+  
+  // For users with multiple roles, track primary role
+  isPrimary             Boolean             @default(false) @map("is_primary")
+  isActive              Boolean             @default(true) @map("is_active")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role                  Role                @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+/// Active user sessions
+model Session {
+  id                    String              @id @default(cuid())
+  userId                String              @map("user_id")
+  tokenHash             String              @unique @map("token_hash")
+  ipAddress             String?             @map("ip_address")
+  userAgent             String?             @map("user_agent")
+  deviceId              String?             @map("device_id")
+  deviceName            String?             @map("device_name")
+  
+  // Session state
+  currentRoleId         String?             @map("current_role_id")
+  currentRoleCode       String?             @map("current_role_code")
+  
+  expiresAt             DateTime            @map("expires_at")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  lastActivityAt        DateTime            @default(now()) @map("last_activity_at")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("sessions")
+}
+
+/// Refresh tokens for JWT renewal
+model RefreshToken {
+  id                    String              @id @default(cuid())
+  userId                String              @map("user_id")
+  tokenHash             String              @unique @map("token_hash")
+  
+  expiresAt             DateTime            @map("expires_at")
+  isRevoked             Boolean             @default(false) @map("is_revoked")
+  revokedAt             DateTime?           @map("revoked_at")
+  revokedReason         String?             @map("revoked_reason")
+  
+  // Device tracking
+  ipAddress             String?             @map("ip_address")
+  userAgent             String?             @map("user_agent")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+/// Comprehensive audit logging
+model AuditLog {
+  id                    String              @id @default(cuid())
+  userId                String?             @map("user_id")
+  sessionId             String?             @map("session_id")
+  
+  // Action details
+  action                String              // e.g., "user.login", "booking.create", "payment.approve"
+  module                String              // e.g., "auth", "bookings", "payments"
+  entityType            String              @map("entity_type")  // e.g., "User", "Booking"
+  entityId              String?             @map("entity_id")
+  
+  // Data snapshots
+  oldValue              String?             @map("old_value")  // JSON
+  newValue              String?             @map("new_value")  // JSON
+  
+  // Request context
+  ipAddress             String?             @map("ip_address")
+  userAgent             String?             @map("user_agent")
+  requestMethod         String?             @map("request_method")
+  requestPath           String?             @map("request_path")
+  requestParams         String?             @map("request_params")  // JSON
+  
+  // Response
+  statusCode            Int?                @map("status_code")
+  errorMessage          String?             @map("error_message")
+  
+  // Timing
+  duration              Int?                // milliseconds
+  createdAt             DateTime            @default(now()) @map("created_at")
+
+  user                  User?               @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([action])
+  @@index([module])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ============================================
+// EMPLOYEE & ORGANIZATION MODELS
+// ============================================
+
+/// Employee-specific profile for internal users
+model EmployeeProfile {
+  id                    String              @id @default(cuid())
+  userId                String              @unique @map("user_id")
+  employeeId            String              @unique @map("employee_id")  // Employee code
+  department            String?
+  designation           String?
+  reportingManagerId    String?             @map("reporting_manager_id")
+  joiningDate           DateTime?           @map("joining_date")
+  resignationDate       DateTime?           @map("resignation_date")
+  employmentType        String?             @map("employment_type")  // Full-time, Part-time, Contract
+  
+  // Bank details for salary/commission
+  bankAccountNumber     String?             @map("bank_account_number")
+  bankIfsc              String?             @map("bank_ifsc")
+  bankName              String?             @map("bank_name")
+  bankBranch           String?             @map("bank_branch")
+  
+  // Emergency contact
+  emergencyContactName  String?             @map("emergency_contact_name")
+  emergencyContactPhone String?             @map("emergency_contact_phone")
+  emergencyContactRelation String?          @map("emergency_contact_relation")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("employee_profiles")
+}
+
+/// Customer-specific profile for buyers/investors
+model CustomerProfile {
+  id                    String              @id @default(cuid())
+  userId                String              @unique @map("user_id")
+  customerType          String              @map("customer_type")  // Individual, Joint, Company, NRI
+  customerNumber        String?             @unique @map("customer_number")
+  
+  // KYC Status
+  kycStatus             String              @default("PENDING") @map("kyc_status")
+  kycVerifiedAt         DateTime?           @map("kyc_verified_at")
+  kycVerifiedBy         String?             @map("kyc_verified_by")
+  
+  // Preferences
+  preferredProjects     String?             @map("preferred_projects")  // JSON array
+  budgetRange           String?             @map("budget_range")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_profiles")
+}
+
+/// Channel Partner profile
+model ChannelPartnerProfile {
+  id                    String              @id @default(cuid())
+  userId                String              @unique @map("user_id")
+  partnerCode           String              @unique @map("partner_code")
+  partnerType           String              @map("partner_type")  // Individual, Firm, Company
+  agencyName            String?             @map("agency_name")
+  
+  // Registration details
+  reraRegistration      String?             @map("rera_registration")
+  gstNumber             String?             @map("gst_number")
+  panNumber             String?             @map("pan_number")
+  
+  // Status
+  status                String              @default("PENDING")  // PENDING, ACTIVE, SUSPENDED
+  verifiedAt            DateTime?           @map("verified_at")
+  verifiedBy            String?             @map("verified_by")
+  
+  // Performance metrics
+  totalLeads            Int                 @default(0) @map("total_leads")
+  convertedLeads        Int                 @default(0) @map("converted_leads")
+  totalBookings         Int                 @default(0) @map("total_bookings")
+  totalCommission       Float               @default(0) @map("total_commission")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("channel_partner_profiles")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum RoleType {
+  INTERNAL      // Builder organization employees
+  EXTERNAL      // Channel partners, vendors
+  CUSTOMER      // End customers
+}
+
+enum PermissionAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  APPROVE
+  REJECT
+  EXPORT
+  IMPORT
+  ASSIGN
+  TRANSFER
+  CANCEL
+  REFUND
+  CONFIGURE
+  VIEW_ALL
+  MANAGE_ALL
+}
+
+enum PermissionScope {
+  OWN           // Own records only
+  TEAM          // Team members' records
+  DEPARTMENT    // Department records
+  PROJECT       // Project-level access
+  ALL           // Organization-wide access
+}
+
+// ============================================
+// CUSTOMER MANAGEMENT
+// ============================================
+
+/// Customer (Buyer/Investor)
+model Customer {
+  id                    String              @id @default(cuid())
+  customerNumber        String?             @unique @map("customer_number")
+  
+  // Type
+  type                  String              @default("INDIVIDUAL") // INDIVIDUAL, JOINT, COMPANY, NRI
+  
+  // Contact details
+  firstName             String?             @map("first_name")
+  lastName              String?             @map("last_name")
+  name                  String              // Computed or company name
+  email                 String?
+  phone                 String
+  alternatePhone        String?             @map("alternate_phone")
+  
+  // Personal details
+  dateOfBirth           DateTime?           @map("date_of_birth")
+  gender                String?
+  nationality           String?
+  occupation            String?
+  companyName           String?             @map("company_name")
+  designation           String?
+  annualIncome          String?             @map("annual_income")
+  
+  // Address
+  address               String?
+  city                  String?
+  state                 String?
+  pincode               String?
+  country               String?
+  
+  // Permanent address
+  permanentAddress      String?             @map("permanent_address")
+  permanentCity         String?             @map("permanent_city")
+  permanentState        String?             @map("permanent_state")
+  permanentPincode      String?             @map("permanent_pincode")
+  permanentCountry      String?             @map("permanent_country")
+  
+  // KYC Details
+  panNumber             String?             @map("pan_number")
+  aadhaarNumber         String?             @map("aadhaar_number")
+  passportNumber        String?             @map("passport_number")
+  kycStatus             String              @default("PENDING") @map("kyc_status") // PENDING, IN_PROGRESS, VERIFIED, REJECTED
+  kycVerifiedAt         DateTime?           @map("kyc_verified_at")
+  kycVerifiedById       String?             @map("kyc_verified_by_id")
+  
+  // Company details (for corporate customers)
+  gstNumber             String?             @map("gst_number")
+  cinNumber             String?             @map("cin_number")
+  
+  // Bank details
+  bankAccountNumber     String?             @map("bank_account_number")
+  bankIfsc              String?             @map("bank_ifsc")
+  bankName              String?             @map("bank_name")
+  bankBranch            String?             @map("bank_branch")
+  
+  // Assignment
+  projectId             String?             @map("project_id")
+  assignedToId          String?             @map("assigned_to_id")
+  
+  // Source tracking
+  source                String?             // Website, Walk-in, Referral, Channel Partner
+  sourceId              String?             @map("source_id") // Lead ID or Channel Partner ID
+  
+  // Status
+  status                String              @default("ACTIVE") // ACTIVE, INACTIVE, VIP
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  // Notes
+  notes                 String?
+  tags                  String?             // JSON array
+  
+  // Portal access
+  userId                String?             @unique @map("user_id") // Link to User for portal access
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  bookings              Booking[]
+  supportTickets        SupportTicket[]
+  project               Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  assignedTo            User?               @relation("CustomerAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  user                  User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  @@index([phone])
+  @@index([email])
+  @@index([kycStatus])
+  @@index([status])
+  @@map("customers")
+}
+
+// ============================================
+// PROJECT & PROPERTY MODELS
+// ============================================
+
+/// Real Estate Project
+model Project {
+  id                    String              @id @default(cuid())
+  name                  String
+  code                  String              @unique
+  description           String?
+  
+  // Project details
+  type                  String              // Residential, Commercial, Mixed-use
+  status                String              @default("PLANNING") // PLANNING, PRE_LAUNCH, LAUNCHED, UNDER_CONSTRUCTION, READY_TO_MOVE, COMPLETED
+  
+  // RERA details
+  reraNumber            String?             @map("rera_number")
+  reraWebsite           String?             @map("rera_website")
+  
+  // Area details
+  totalArea             Float               @map("total_area") // in sq.ft
+  totalUnits            Int                 @map("total_units")
+  totalFloors           Int                 @map("total_floors")
+  
+  // Timeline
+  startDate             DateTime?           @map("start_date")
+  expectedCompletion    DateTime?           @map("expected_completion")
+  actualCompletion      DateTime?           @map("actual_completion")
+  
+  // Location
+  location              String
+  city                  String
+  state                 String
+  pincode               String?
+  latitude              Float?
+  longitude             Float?
+  
+  // Amenities & Features
+  amenities             String?             // JSON array
+  specifications        String?             // JSON object
+  brochure              String?             // URL
+  videoUrl              String?             @map("video_url")
+  virtualTourUrl        String?             @map("virtual_tour_url")
+  
+  // Developer
+  developerName         String              @map("developer_name")
+  
+  // Price range
+  priceRangeMin         Float               @map("price_range_min")
+  priceRangeMax         Float               @map("price_range_max")
+  
+  // Additional project details
+  displayName           String?             @map("display_name")
+  developerId           String?             @map("developer_id")
+  reraValidityDate      DateTime?           @map("rera_validity_date")
+  addressLine1          String?             @map("address_line_1")
+  addressLine2          String?             @map("address_line_2")
+  landmark              String?
+  locality              String?
+  areaUnit              String              @default("SQFT") @map("area_unit")
+  baseRate              Float?              @map("base_rate")
+  rateUnit              String              @default("PER_SQFT") @map("rate_unit")
+  gstPercentage         Float               @default(5) @map("gst_percentage")
+  stampDutyPercentage   Float               @default(6) @map("stamp_duty_percentage")
+  registrationPercentage Float              @default(1) @map("registration_percentage")
+  launchDate            DateTime?           @map("launch_date")
+  constructionProgress  Int                 @default(0) @map("construction_progress")
+  crmVisible            Boolean             @default(true) @map("crm_visible")
+  websiteVisible        Boolean             @default(true) @map("website_visible")
+  brokerVisible         Boolean             @default(true) @map("broker_visible")
+  brochureUrl           String?             @map("brochure_url")
+  layoutUrl             String?             @map("layout_url")
+  priceListUrl          String?             @map("price_list_url")
+  projectImage          String?             @map("project_image")
+  totalTowers           Int                 @default(0) @map("total_towers")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  towers                Tower[]
+  properties            Property[]
+  leads                 Lead[]
+  customers             Customer[]
+  constructions         ConstructionPhase[]
+  documents             ProjectDocument[]
+
+  @@index([status])
+  @@index([city])
+  @@map("projects")
+}
+
+/// Tower/Building within a project
+model Tower {
+  id                    String              @id @default(cuid())
+  projectId             String              @map("project_id")
+  name                  String
+  code                  String
+  
+  // Tower details
+  totalFloors           Int                 @map("total_floors")
+  unitsPerFloor         Int                 @map("units_per_floor")
+  totalUnits            Int                 @map("total_units")
+  
+  // Status
+  status                String              @default("PLANNING") // PLANNING, UNDER_CONSTRUCTION, COMPLETED
+  
+  // Timeline
+  startDate             DateTime?           @map("start_date")
+  expectedCompletion    DateTime?           @map("expected_completion")
+  actualCompletion      DateTime?           @map("actual_completion")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  project               Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  properties            Property[]
+
+  @@unique([projectId, code])
+  @@map("towers")
+}
+
+/// Property/Unit within a tower
+model Property {
+  id                    String              @id @default(cuid())
+  projectId             String              @map("project_id")
+  towerId               String?             @map("tower_id")
+  
+  // Unit details
+  unitNumber            String              @map("unit_number")
+  configuration         String              // 1BHK, 2BHK, 3BHK, 4BHK, Shop, Office, etc.
+  type                  String              // Apartment, Villa, Plot, Shop, Office
+  
+  // Status
+  status                String              @default("AVAILABLE") // AVAILABLE, BLOCKED, BOOKED, SOLD, RESERVED
+  
+  // Area
+  area                  Float               // in sq.ft
+  areaUnit              String              @default("SQFT") @map("area_unit")
+  carpetArea            Float?              @map("carpet_area")
+  builtUpArea           Float?              @map("built_up_area")
+  superBuiltUpArea      Float?              @map("super_built_up_area")
+  
+  // Unit details
+  facing                String?             // North, South, East, West
+  bedrooms              Int?
+  bathrooms             Int?
+  balconies             Int?
+  parkingSlots          Int                 @default(0) @map("parking_slots")
+  floorNumber           Int                 @map("floor_number")
+  
+  // Pricing
+  basePrice             Float               @map("base_price")
+  currentPrice          Float               @map("current_price")
+  premium               Float               @default(0)
+  pricePerSqFt          Float               @map("price_per_sq_ft")
+  totalAmount           Float               @map("total_amount")
+  
+  // Additional charges
+  plcCharges            Float               @default(0) @map("plc_charges")
+  gstPercentage         Float               @default(5) @map("gst_percentage")
+  maintenanceCharges    Float               @default(0) @map("maintenance_charges")
+  
+  // Possession
+  expectedDelivery      DateTime?           @map("expected_delivery")
+  
+  // Media
+  images                String?             // JSON array of URLs
+  virtualTourUrl        String?             @map("virtual_tour_url")
+  
+  // Blocking details
+  blockStatus           String?             @map("block_status") // Reason for blocking
+  blockedFor            String?             @map("blocked_for") // Customer name
+  blockedAt             DateTime?           @map("blocked_at")
+  blockExpiresAt        DateTime?           @map("block_expires_at")
+  
+  // Booking details
+  customerId            String?             @map("customer_id")
+  soldAt                DateTime?           @map("sold_at")
+  bookedAt              DateTime?           @map("booked_at")
+  
+  // Features
+  features              String?             // JSON array of features
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  project               Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tower                 Tower?              @relation(fields: [towerId], references: [id], onDelete: SetNull)
+  bookings              Booking[]
+  quotations            Quotation[]
+  statusHistory         PropertyStatusHistory[]
+
+  @@unique([towerId, unitNumber])
+  @@index([status])
+  @@index([projectId])
+  @@map("properties")
+}
+
+/// Property Status History - Track status changes for properties
+model PropertyStatusHistory {
+  id                    String              @id @default(cuid())
+  propertyId            String              @map("property_id")
+  previousStatus        String?             @map("previous_status")
+  newStatus             String              @map("new_status")
+  changedById           String?             @map("changed_by_id")
+  notes                 String?
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  // Relations
+  property              Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  changedBy             User?               @relation("UserPropertyStatusChanges", fields: [changedById], references: [id])
+  
+  @@index([propertyId])
+  @@map("property_status_history")
+}
+
+/// Project Document - Documents associated with projects
+model ProjectDocument {
+  id                    String              @id @default(cuid())
+  projectId             String              @map("project_id")
+  name                  String
+  type                  String              // BROCHURE, FLOOR_PLAN, RERA, LEGAL, PRICE_LIST
+  fileUrl               String              @map("file_url")
+  fileSize              Int?                @map("file_size")
+  uploadedById          String?             @map("uploaded_by_id")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  // Relations
+  project               Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploadedBy            User?               @relation("UserProjectDocuments", fields: [uploadedById], references: [id])
+  
+  @@index([projectId])
+  @@map("project_documents")
+}
+
+// ============================================
+// LEAD MANAGEMENT
+// ============================================
+
+/// Sales Lead
+model Lead {
+  id                    String              @id @default(cuid())
+  
+  // Contact details
+  name                  String
+  email                 String?
+  phone                 String
+  alternatePhone        String?             @map("alternate_phone")
+  
+  // Lead details
+  source                String              // Website, Walk-in, Referral, Channel Partner, etc.
+  subSource             String?             @map("sub_source")
+  campaign              String?
+  
+  // Requirements
+  interestedIn          String?             @map("interested_in") // Purchase, Investment, Rental
+  propertyType          String?             @map("property_type") // 1BHK, 2BHK, 3BHK, Villa, Plot
+  budgetMin             Float?              @map("budget_min")
+  budgetMax             Float?              @map("budget_max")
+  preferredLocation     String?             @map("preferred_location")
+  preferredSize         String?             @map("preferred_size")
+  preferredProjects     String?             @map("preferred_projects") // JSON array
+  
+  // Status
+  status                String              @default("NEW") // NEW, CONTACTED, INTERESTED, SITE_VISIT, NEGOTIATION, BOOKED, LOST, JUNK
+  stage                 String              @default("PROSPECT") // PROSPECT, QUALIFIED, HOT, WARM, COLD
+  priority              String              @default("MEDIUM") // HIGH, MEDIUM, LOW
+  
+  // Assignment
+  assignedToId          String?             @map("assigned_to_id")
+  assignedById          String?             @map("assigned_by_id")
+  assignedAt            DateTime?           @map("assigned_at")
+  
+  // Project interest
+  projectId             String?             @map("project_id")
+  propertyId            String?             @map("property_id")
+  
+  // Channel Partner
+  channelPartnerId      String?             @map("channel_partner_id")
+  
+  // Notes
+  notes                 String?
+  tags                  String?             // JSON array
+  
+  // Follow-up
+  nextFollowUp         DateTime?            @map("next_follow_up")
+  lastContactedAt      DateTime?            @map("last_contacted_at")
+  
+  // Conversion
+  convertedToCustomerId String?             @map("converted_to_customer_id")
+  convertedAt           DateTime?           @map("converted_at")
+  
+  // Scoring
+  score                 Int                 @default(0)
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  project               Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  activities            LeadActivity[]
+  siteVisits            SiteVisit[]
+  quotations            Quotation[]
+
+  @@index([status])
+  @@index([assignedToId])
+  @@index([phone])
+  @@map("leads")
+}
+
+/// Lead Activity/Interaction
+model LeadActivity {
+  id                    String              @id @default(cuid())
+  leadId                String              @map("lead_id")
+  
+  // Activity details
+  type                  String              // CALL, EMAIL, SMS, WHATSAPP, MEETING, SITE_VISIT, NOTE
+  subject               String
+  description           String?
+  
+  // Outcome
+  outcome               String?             // INTERESTED, NOT_INTERESTED, FOLLOW_UP, SITE_VISIT_SCHEDULED, BOOKED
+  nextAction            String?             @map("next_action")
+  nextActionDate        DateTime?           @map("next_action_date")
+  
+  // Metadata
+  performedById         String?             @map("performed_by_id")
+  duration              Int?                // in seconds (for calls)
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+
+  // Relations
+  lead                  Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([type])
+  @@map("lead_activities")
+}
+
+/// Site Visit scheduling
+model SiteVisit {
+  id                    String              @id @default(cuid())
+  leadId                String              @map("lead_id")
+  projectId             String              @map("project_id")
+  
+  // Visit details
+  scheduledDate         DateTime            @map("scheduled_date")
+  actualDate            DateTime?           @map("actual_date")
+  status                String              @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED, NO_SHOW
+  
+  // Personnel
+  accompanyingPersonId  String?             @map("accompanying_person_id")
+  salesPersonId         String?             @map("sales_person_id")
+  
+  // Feedback
+  feedback              String?
+  interested            Boolean?
+  interestLevel         String?             // HIGH, MEDIUM, LOW
+  
+  // Transport
+  pickupRequired        Boolean             @default(false) @map("pickup_required")
+  pickupLocation        String?             @map("pickup_location")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  lead                  Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@index([scheduledDate])
+  @@map("site_visits")
+}
+
+// ============================================
+// BOOKING MANAGEMENT
+// ============================================
+
+/// Property Booking
+model Booking {
+  id                    String              @id @default(cuid())
+  bookingNumber         String              @unique @map("booking_number")
+  
+  // Property & Customer
+  propertyId            String              @map("property_id")
+  customerId            String              @map("customer_id")
+  
+  // Sales details
+  salesPersonId         String?             @map("sales_person_id")
+  channelPartnerId      String?             @map("channel_partner_id")
+  
+  // Pricing
+  baseAmount            Float               @map("base_amount")
+  plcAmount             Float               @default(0) @map("plc_amount")
+  otherCharges          Float               @default(0) @map("other_charges")
+  gstAmount             Float               @map("gst_amount")
+  totalAmount           Float               @map("total_amount")
+  
+  // Discount
+  discountAmount        Float               @default(0) @map("discount_amount")
+  discountReason        String?             @map("discount_reason")
+  discountApprovedBy    String?             @map("discount_approved_by")
+  
+  // Booking amount
+  bookingAmount         Float               @map("booking_amount")
+  bookingDate           DateTime            @map("booking_date")
+  
+  // Payment plan
+  paymentPlanType       String              @map("payment_plan_type") // FULL, CONSTRUCTION_LINKED, TIME_LINKED, CUSTOM
+  paymentPlanDetails    String?             @map("payment_plan_details") // JSON
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, CONFIRMED, CANCELLED, REFUNDED
+  statusReason          String?             @map("status_reason")
+  
+  // Agreement
+  agreementNumber       String?             @map("agreement_number")
+  agreementDate         DateTime?           @map("agreement_date")
+  agreementSentAt       DateTime?           @map("agreement_sent_at")
+  agreementSignedAt     DateTime?           @map("agreement_signed_at")
+  
+  // Approval workflow
+  approvedById          String?             @map("approved_by_id")
+  approvedAt            DateTime?           @map("approved_at")
+  
+  // Cancellation
+  cancelledAt           DateTime?           @map("cancelled_at")
+  cancelledById         String?             @map("cancelled_by_id")
+  cancellationReason    String?             @map("cancellation_reason")
+  refundAmount          Float?              @map("refund_amount")
+  refundStatus          String?             @map("refund_status")
+  
+  // Possession
+  expectedPossessionDate DateTime?          @map("expected_possession_date")
+  actualPossessionDate  DateTime?           @map("actual_possession_date")
+  
+  // Notes
+  notes                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  property              Property            @relation(fields: [propertyId], references: [id])
+  customer              Customer            @relation(fields: [customerId], references: [id])
+  payments              Payment[]
+  commissions           Commission[]
+
+  @@index([status])
+  @@index([customerId])
+  @@index([bookingDate])
+  @@map("bookings")
+}
+
+// ============================================
+// PAYMENT MANAGEMENT
+// ============================================
+
+/// Payment Record
+model Payment {
+  id                    String              @id @default(cuid())
+  paymentNumber         String              @unique @map("payment_number")
+  bookingId             String              @map("booking_id")
+  
+  // Payment details
+  paymentType           String              @map("payment_type") // BOOKING_AMOUNT, INSTALLMENT, MAINTENANCE, OTHER
+  installmentNumber     Int?                @map("installment_number")
+  
+  // Amount
+  dueAmount             Float               @map("due_amount")
+  paidAmount            Float               @default(0) @map("paid_amount")
+  outstandingAmount     Float               @map("outstanding_amount")
+  
+  // Dates
+  dueDate               DateTime            @map("due_date")
+  paidDate              DateTime?           @map("paid_date")
+  
+  // Payment method
+  paymentMethod         String?             @map("payment_method") // CASH, CHEQUE, NEFT, RTGS, UPI, CARD
+  transactionReference  String?             @map("transaction_reference")
+  bankName              String?             @map("bank_name")
+  chequeNumber          String?             @map("cheque_number")
+  chequeDate            DateTime?           @map("cheque_date")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, PARTIAL, PAID, OVERDUE, CANCELLED, REFUNDED
+  
+  // Receipt
+  receiptNumber         String?             @map("receipt_number")
+  receiptGeneratedAt    DateTime?           @map("receipt_generated_at")
+  
+  // Approval
+  approvedById          String?             @map("approved_by_id")
+  approvedAt            DateTime?           @map("approved_at")
+  
+  // Late fee
+  lateFeeAmount         Float               @default(0) @map("late_fee_amount")
+  lateFeeWaived         Float               @default(0) @map("late_fee_waived")
+  
+  // Notes
+  notes                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  booking               Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([dueDate])
+  @@map("payments")
+}
+
+// ============================================
+// COMMISSION MANAGEMENT
+// ============================================
+
+/// Commission Record
+model Commission {
+  id                    String              @id @default(cuid())
+  bookingId             String              @map("booking_id")
+  partnerId             String              @map("partner_id") // Channel Partner User ID
+  
+  // Commission details
+  commissionType        String              @map("commission_type") // PERCENTAGE, FIXED
+  commissionRate        Float               @map("commission_rate")
+  commissionBase        Float               @map("commission_base") // Amount used for calculation
+  
+  // Amounts
+  grossCommission       Float               @map("gross_commission")
+  tdsAmount             Float               @default(0) @map("tds_amount")
+  otherDeductions       Float               @default(0) @map("other_deductions")
+  netCommission         Float               @map("net_commission")
+  
+  // Payment schedule
+  payableAmount         Float               @map("payable_amount")
+  paidAmount            Float               @default(0) @map("paid_amount")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, APPROVED, PARTIALLY_PAID, PAID, ON_HOLD, CANCELLED
+  
+  // Approval
+  approvedById          String?             @map("approved_by_id")
+  approvedAt            DateTime?           @map("approved_at")
+  
+  // Payment
+  paidAt                DateTime?           @map("paid_at")
+  paymentReference      String?             @map("payment_reference")
+  
+  // Milestone trigger
+  triggerMilestone      String?             @map("trigger_milestone") // BOOKING, AGREEMENT, 50% PAYMENT, etc.
+  
+  // Notes
+  notes                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  booking               Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId])
+  @@index([status])
+  @@map("commissions")
+}
+
+// ============================================
+// CONSTRUCTION MANAGEMENT
+// ============================================
+
+/// Construction Phase
+model ConstructionPhase {
+  id                    String              @id @default(cuid())
+  projectId             String              @map("project_id")
+  
+  // Phase details
+  name                  String
+  description           String?
+  phaseNumber           Int                 @map("phase_number")
+  
+  // Timeline
+  startDate             DateTime?           @map("start_date")
+  endDate               DateTime?           @map("end_date")
+  actualStartDate       DateTime?           @map("actual_start_date")
+  actualEndDate         DateTime?           @map("actual_end_date")
+  
+  // Progress
+  progress              Float               @default(0) // 0-100
+  status                String              @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED, ON_HOLD
+  
+  // Milestones
+  milestones            String?             // JSON array of milestones
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  project               Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  updates               ConstructionUpdate[]
+
+  @@index([projectId])
+  @@map("construction_phases")
+}
+
+/// Construction Update
+model ConstructionUpdate {
+  id                    String              @id @default(cuid())
+  phaseId               String              @map("phase_id")
+  
+  // Update details
+  title                 String
+  description           String?
+  
+  // Progress
+  previousProgress      Float               @map("previous_progress")
+  newProgress           Float               @map("new_progress")
+  
+  // Media
+  images                String?             // JSON array
+  videos                String?             // JSON array
+  
+  // Metadata
+  updatedById           String?             @map("updated_by_id")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+
+  // Relations
+  phase                 ConstructionPhase   @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+
+  @@index([phaseId])
+  @@map("construction_updates")
+}
+
+// ============================================
+// DOCUMENT MANAGEMENT
+// ============================================
+
+/// Document Record
+model Document {
+  id                    String              @id @default(cuid())
+  
+  // Document details
+  name                  String
+  type                  String              // KYC, AGREEMENT, RECEIPT, NOC, OTHER
+  category              String?             // PAN, AADHAAR, PASSPORT, etc.
+  
+  // Entity association
+  entityType            String              @map("entity_type") // User, Booking, Property, Project
+  entityId              String              @map("entity_id")
+  
+  // File details
+  fileName              String              @map("file_name")
+  filePath              String              @map("file_path")
+  fileSize              Int?                @map("file_size")
+  mimeType              String?             @map("mime_type")
+  
+  // Verification
+  isVerified            Boolean             @default(false) @map("is_verified")
+  verifiedById          String?             @map("verified_by_id")
+  verifiedAt            DateTime?           @map("verified_at")
+  rejectionReason       String?             @map("rejection_reason")
+  
+  // Access
+  isPublic              Boolean             @default(false) @map("is_public")
+  
+  // Metadata
+  uploadedById          String?             @map("uploaded_by_id")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([entityType, entityId])
+  @@index([type])
+  @@map("documents")
+}
+
+// ============================================
+// NOTIFICATION SYSTEM
+// ============================================
+
+/// Notification Record
+model Notification {
+  id                    String              @id @default(cuid())
+  userId                String              @map("user_id")
+  
+  // Notification details
+  title                 String
+  message               String
+  type                  String              // INFO, SUCCESS, WARNING, ERROR
+  category              String?             // BOOKING, PAYMENT, TASK, SYSTEM
+  
+  // Entity reference
+  entityType            String?             @map("entity_type")
+  entityId              String?             @map("entity_id")
+  actionUrl             String?             @map("action_url")
+  
+  // Status
+  isRead                Boolean             @default(false) @map("is_read")
+  readAt                DateTime?           @map("read_at")
+  
+  // Delivery
+  emailSent             Boolean             @default(false) @map("email_sent")
+  smsSent               Boolean             @default(false) @map("sms_sent")
+  pushSent              Boolean             @default(false) @map("push_sent")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+// ============================================
+// TASK MANAGEMENT
+// ============================================
+
+/// Task Record
+model Task {
+  id                    String              @id @default(cuid())
+  
+  // Task details
+  title                 String
+  description           String?
+  type                  String              // FOLLOW_UP, DOCUMENT_COLLECTION, PAYMENT_REMINDER, SITE_VISIT, OTHER
+  priority              String              @default("MEDIUM") // HIGH, MEDIUM, LOW
+  
+  // Assignment
+  assignedToId          String              @map("assigned_to_id")
+  assignedById          String?             @map("assigned_by_id")
+  
+  // Entity reference
+  relatedEntityType     String?             @map("related_entity_type")
+  relatedEntityId       String?             @map("related_entity_id")
+  
+  // Due date
+  dueDate               DateTime            @map("due_date")
+  completedAt           DateTime?           @map("completed_at")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, IN_PROGRESS, COMPLETED, CANCELLED
+  
+  // Reminder
+  reminderSent          Boolean             @default(false) @map("reminder_sent")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  assignedTo            User                @relation("TaskAssignedTo", fields: [assignedToId], references: [id])
+  assignedBy            User?               @relation("TaskAssignedBy", fields: [assignedById], references: [id])
+  comments              TaskComment[]
+
+  @@index([assignedToId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("tasks")
+}
+
+/// Task Comment
+model TaskComment {
+  id                    String              @id @default(cuid())
+  taskId                String              @map("task_id")
+  userId                String              @map("user_id")
+  content               String
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  task                  Task                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([userId])
+  @@map("task_comments")
+}
+
+// ============================================
+// HANDOVER MANAGEMENT
+// ============================================
+
+/// Property Handover Record
+model Handover {
+  id                      String              @id @default(cuid())
+  
+  // References
+  bookingId               String              @map("booking_id")
+  customerId              String              @map("customer_id")
+  propertyId              String              @map("property_id")
+  
+  // Scheduling
+  scheduledDate           DateTime            @map("scheduled_date")
+  actualDate              DateTime?           @map("actual_date")
+  
+  // Status
+  status                  String              @default("SCHEDULED") // SCHEDULED, INSPECTION, PENDING_DOCS, PENDING_PAYMENTS, READY, COMPLETED, CANCELLED
+  
+  // Inspection
+  inspectionStatus        String              @default("PENDING") @map("inspection_status") // PENDING, IN_PROGRESS, COMPLETED, FAILED
+  inspectionDate          DateTime?           @map("inspection_date")
+  inspectionNotes         String?             @map("inspection_notes")
+  
+  // Documents
+  documentsStatus         String              @default("PENDING") @map("documents_status") // PENDING, PARTIAL, COMPLETE
+  pendingDocuments        String?             @map("pending_documents") // JSON array of pending document names
+  
+  // Payments
+  paymentsStatus          String              @default("PENDING") @map("payments_status") // PENDING, PARTIAL, COMPLETE
+  pendingAmount           Float               @default(0) @map("pending_amount")
+  
+  // Key Handover
+  keysHandedOver          Boolean             @default(false) @map("keys_handed_over")
+  keysHandoverDate        DateTime?           @map("keys_handover_date")
+  keysReceivedBy          String?             @map("keys_received_by")
+  
+  // Possession Certificate
+  possessionCertificateIssued Boolean          @default(false) @map("possession_certificate_issued")
+  possessionCertificateDate DateTime?          @map("possession_certificate_date")
+  possessionCertificateNumber String?          @map("possession_certificate_number")
+  
+  // Notes
+  notes                   String?
+  
+  createdAt               DateTime            @default(now()) @map("created_at")
+  updatedAt               DateTime            @updatedAt @map("updated_at")
+
+  @@index([bookingId])
+  @@index([customerId])
+  @@index([propertyId])
+  @@index([status])
+  @@map("handovers")
+}
+
+// ============================================
+// POST-SALES MANAGEMENT
+// ============================================
+
+/// Support Ticket
+model SupportTicket {
+  id                      String              @id @default(cuid())
+  ticketNumber            String              @unique @map("ticket_number")
+  
+  // References
+  customerId              String              @map("customer_id")
+  propertyId              String?             @map("property_id")
+  
+  // Ticket details
+  category                String              @default("QUERY") // MAINTENANCE, WARRANTY, COMPLAINT, QUERY, FEEDBACK, OTHER
+  priority                String              @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  status                  String              @default("OPEN") // OPEN, IN_PROGRESS, PENDING_CUSTOMER, RESOLVED, CLOSED
+  
+  subject                 String
+  description             String
+  
+  // Assignment
+  assignedToId            String?             @map("assigned_to_id")
+  assignedAt              DateTime?           @map("assigned_at")
+  
+  // Resolution
+  resolvedAt              DateTime?           @map("resolved_at")
+  closedAt                DateTime?           @map("closed_at")
+  resolution              String?
+  
+  // Customer Feedback
+  customerRating          Int?                @map("customer_rating")
+  customerFeedback        String?             @map("customer_feedback")
+  
+  createdAt               DateTime            @default(now()) @map("created_at")
+  updatedAt               DateTime            @updatedAt @map("updated_at")
+
+  // Relations
+  customer                Customer            @relation(fields: [customerId], references: [id])
+
+  @@index([customerId])
+  @@index([status])
+  @@index([priority])
+  @@map("support_tickets")
+}
+
+/// Warranty Record
+model Warranty {
+  id                      String              @id @default(cuid())
+  
+  // References
+  propertyId              String              @map("property_id")
+  customerId              String              @map("customer_id")
+  
+  // Warranty details
+  warrantyType            String              @map("warranty_type") // STRUCTURAL, PLUMBING, ELECTRICAL, PAINT, FIXTURES, APPLIANCES, OTHER
+  
+  startDate               DateTime            @map("start_date")
+  endDate                 DateTime            @map("end_date")
+  durationMonths          Int                 @map("duration_months")
+  
+  // Status
+  status                  String              @default("ACTIVE") // ACTIVE, EXPIRING_SOON, EXPIRED, CLAIMED
+  
+  // Coverage
+  coverageDetails         String?             @map("coverage_details")
+  exclusions              String?
+  
+  // Claims
+  claimsCount             Int                 @default(0) @map("claims_count")
+  
+  createdAt               DateTime            @default(now()) @map("created_at")
+  updatedAt               DateTime            @updatedAt @map("updated_at")
+
+  @@index([propertyId])
+  @@index([customerId])
+  @@index([status])
+  @@index([endDate])
+  @@map("warranties")
+}
+
+/// Warranty Claim
+model WarrantyClaim {
+  id                      String              @id @default(cuid())
+  warrantyId              String              @map("warranty_id")
+  
+  claimNumber             String              @unique @map("claim_number")
+  claimDate               DateTime            @map("claim_date")
+  
+  issue                   String
+  description             String?
+  
+  status                  String              @default("SUBMITTED") // SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, COMPLETED
+  
+  // Resolution
+  resolution              String?
+  resolvedAt              DateTime?           @map("resolved_at")
+  
+  // Cost
+  estimatedCost           Float?              @map("estimated_cost")
+  actualCost              Float?              @map("actual_cost")
+  
+  createdAt               DateTime            @default(now()) @map("created_at")
+  updatedAt               DateTime            @updatedAt @map("updated_at")
+
+  @@index([warrantyId])
+  @@index([status])
+  @@map("warranty_claims")
+}
+
+// ============================================
+// EMAIL COMMUNICATION MODELS
+// ============================================
+
+/// Email Template
+model EmailTemplate {
+  id                    String              @id @default(cuid())
+  name                  String
+  code                  String              @unique
+  subject               String
+  htmlBody              String              @map("html_body")
+  textBody              String?             @map("text_body")
+  variables             String?             // JSON array of variable names
+  category              String
+  isActive              Boolean             @default(true) @map("is_active")
+  providerTemplateId    String?             @map("provider_template_id")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([code])
+  @@index([category])
+  @@map("email_templates")
+}
+
+/// Email Log
+model EmailLog {
+  id                    String              @id @default(cuid())
+  messageId             String?             @map("message_id")
+  provider              String              // SENDGRID, SES, SMTP, MOCK
+  from                  String
+  to                    String              // JSON array
+  cc                    String?             // JSON array
+  bcc                   String?             // JSON array
+  subject               String
+  status                String              // QUEUED, SENT, DELIVERED, BOUNCED, SPAM, FAILED, OPENED, CLICKED
+  templateId            String?             @map("template_id")
+  campaignId            String?             @map("campaign_id")
+  referenceType         String?             @map("reference_type")
+  referenceId           String?             @map("reference_id")
+  sentAt                DateTime?           @map("sent_at")
+  deliveredAt           DateTime?           @map("delivered_at")
+  openedAt              DateTime?           @map("opened_at")
+  clickedAt             DateTime?           @map("clicked_at")
+  bouncedAt             DateTime?           @map("bounced_at")
+  bounceReason          String?             @map("bounce_reason")
+  errorMessage          String?             @map("error_message")
+  retryCount            Int                 @default(0) @map("retry_count")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([messageId])
+  @@index([campaignId])
+  @@map("email_logs")
+}
+
+/// Email Campaign
+model EmailCampaign {
+  id                    String              @id @default(cuid())
+  name                  String
+  subject               String
+  htmlBody              String              @map("html_body")
+  textBody              String?             @map("text_body")
+  targetSegment         String?             @map("target_segment")
+  recipientList         String?             @map("recipient_list") // JSON array
+  status                String              @default("DRAFT") // DRAFT, SCHEDULED, SENDING, COMPLETED, CANCELLED
+  scheduledAt           DateTime?           @map("scheduled_at")
+  sentAt                DateTime?           @map("sent_at")
+  totalRecipients       Int                 @default(0) @map("total_recipients")
+  sentCount             Int                 @default(0) @map("sent_count")
+  deliveredCount        Int                 @default(0) @map("delivered_count")
+  openedCount           Int                 @default(0) @map("opened_count")
+  clickedCount          Int                 @default(0) @map("clicked_count")
+  bouncedCount          Int                 @default(0) @map("bounced_count")
+  unsubscribedCount     Int                 @default(0) @map("unsubscribed_count")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("email_campaigns")
+}
+
+// ============================================
+// SMS COMMUNICATION MODELS
+// ============================================
+
+/// SMS Template
+model SMSTemplate {
+  id                    String              @id @default(cuid())
+  name                  String
+  code                  String              @unique
+  message               String
+  variables             String?             // JSON array of variable names
+  type                  String              // TRANSACTIONAL, PROMOTIONAL, OTP, ALERT
+  senderId              String?             @map("sender_id")
+  dltTemplateId         String?             @map("dlt_template_id")
+  dltPrincipalId        String?             @map("dlt_principal_id")
+  isActive              Boolean             @default(true) @map("is_active")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([code])
+  @@index([type])
+  @@map("sms_templates")
+}
+
+/// SMS Log
+model SMSLog {
+  id                    String              @id @default(cuid())
+  messageId             String?             @map("message_id")
+  provider              String              // TWILIO, MSG91, GUPSHUP, MOCK
+  from                  String
+  to                    String
+  message               String
+  status                String              // QUEUED, SENT, DELIVERED, FAILED, UNDELIVERED, OPTED_OUT
+  type                  String              // TRANSACTIONAL, PROMOTIONAL, OTP, ALERT
+  templateId            String?             @map("template_id")
+  campaignId            String?             @map("campaign_id")
+  referenceType         String?             @map("reference_type")
+  referenceId           String?             @map("reference_id")
+  segments              Int?
+  cost                  Float?
+  sentAt                DateTime?           @map("sent_at")
+  deliveredAt           DateTime?           @map("delivered_at")
+  errorCode             String?             @map("error_code")
+  errorMessage          String?             @map("error_message")
+  retryCount            Int                 @default(0) @map("retry_count")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([messageId])
+  @@index([to])
+  @@map("sms_logs")
+}
+
+/// SMS Campaign
+model SMSCampaign {
+  id                    String              @id @default(cuid())
+  name                  String
+  message               String
+  templateId            String?             @map("template_id")
+  targetSegment         String?             @map("target_segment")
+  recipientList         String?             @map("recipient_list") // JSON array
+  status                String              @default("DRAFT") // DRAFT, SCHEDULED, SENDING, COMPLETED, CANCELLED
+  scheduledAt           DateTime?           @map("scheduled_at")
+  sentAt                DateTime?           @map("sent_at")
+  totalRecipients       Int                 @default(0) @map("total_recipients")
+  sentCount             Int                 @default(0) @map("sent_count")
+  deliveredCount        Int                 @default(0) @map("delivered_count")
+  failedCount           Int                 @default(0) @map("failed_count")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("sms_campaigns")
+}
+
+/// SMS Opt-out
+model SMSOptOut {
+  id                    String              @id @default(cuid())
+  phone                 String              @unique
+  optedOutAt            DateTime            @default(now()) @map("opted_out_at")
+  reason                String?
+
+  @@index([phone])
+  @@map("sms_opt_outs")
+}
+
+/// Notification Template
+model NotificationTemplate {
+  id                    String              @id @default(cuid())
+  name                  String
+  code                  String              @unique
+  channels              String              // Comma-separated: EMAIL,SMS,WHATSAPP,PUSH
+  subject               String?
+  title                 String?
+  body                  String
+  variables             String?             // JSON array
+  isActive              Boolean             @default(true) @map("is_active")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  @@index([code])
+  @@map("notification_templates")
+}
+
+// ============================================
+// VENDOR MANAGEMENT MODELS
+// ============================================
+
+/// Vendor Category
+model VendorCategory {
+  id                    String              @id @default(cuid())
+  name                  String
+  code                  String              @unique
+  description           String?
+  parentCategoryId      String?             @map("parent_category_id")
+  
+  // Requirements
+  requiredDocuments     String?             @map("required_documents") // JSON array
+  requiredCertifications String?            @map("required_certifications") // JSON array
+  
+  // Status
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  parent                VendorCategory?     @relation("CategoryHierarchy", fields: [parentCategoryId], references: [id])
+  children              VendorCategory[]    @relation("CategoryHierarchy")
+  vendors               VendorProfile[]
+
+  @@index([code])
+  @@map("vendor_categories")
+}
+
+/// Vendor Profile
+model VendorProfile {
+  id                    String              @id @default(cuid())
+  userId                String              @unique @map("user_id")
+  categoryId            String?             @map("category_id")
+  
+  // Basic Info
+  vendorCode            String              @unique @map("vendor_code")
+  vendorType            String              @map("vendor_type") // INDIVIDUAL, PROPRIETORSHIP, PARTNERSHIP, PRIVATE_LIMITED, PUBLIC_LIMITED
+  companyName           String?             @map("company_name")
+  tradeName             String?             @map("trade_name")
+  
+  // Registration Details
+  gstNumber             String?             @map("gst_number")
+  panNumber             String?             @map("pan_number")
+  cinNumber             String?             @map("cin_number") // Corporate Identity Number
+  msmeNumber            String?             @map("msme_number")
+  msmeType              String?             @map("msme_type") // MICRO, SMALL, MEDIUM
+  
+  // Contact Details
+  contactPerson         String?             @map("contact_person")
+  contactDesignation    String?             @map("contact_designation")
+  alternatePhone        String?             @map("alternate_phone")
+  website               String?
+  
+  // Address
+  addressLine1          String?             @map("address_line_1")
+  addressLine2          String?             @map("address_line_2")
+  city                  String?
+  state                 String?
+  pincode               String?
+  country               String              @default("India")
+  
+  // Bank Details
+  bankAccountNumber     String?             @map("bank_account_number")
+  bankIfsc              String?             @map("bank_ifsc")
+  bankName              String?             @map("bank_name")
+  bankBranch           String?             @map("bank_branch")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, VERIFIED, ACTIVE, SUSPENDED, BLACKLISTED
+  verificationStatus    String              @default("PENDING") // PENDING, IN_PROGRESS, VERIFIED, REJECTED
+  verifiedAt            DateTime?           @map("verified_at")
+  verifiedById          String?             @map("verified_by_id")
+  rejectionReason       String?             @map("rejection_reason")
+  
+  // Performance Metrics
+  totalOrders           Int                 @default(0) @map("total_orders")
+  completedOrders       Int                 @default(0) @map("completed_orders")
+  pendingOrders         Int                 @default(0) @map("pending_orders")
+  cancelledOrders       Int                 @default(0) @map("cancelled_orders")
+  onTimeDeliveryRate    Float               @default(0) @map("on_time_delivery_rate")
+  qualityRating         Float               @default(0) @map("quality_rating")
+  overallRating         Float               @default(0) @map("overall_rating")
+  
+  // Financial
+  totalPurchaseValue    Float               @default(0) @map("total_purchase_value")
+  totalPaidAmount       Float               @default(0) @map("total_paid_amount")
+  outstandingAmount     Float               @default(0) @map("outstanding_amount")
+  
+  // Credit Terms
+  creditLimit           Float               @default(0) @map("credit_limit")
+  creditDays            Int                 @default(30) @map("credit_days")
+  
+  // Services & Materials
+  services              String?             // JSON array of services offered
+  materials             String?             // JSON array of materials supplied
+  
+  // Compliance
+  gstCompliance         String              @default("UNKNOWN") // COMPLIANT, NON_COMPLIANT, UNKNOWN
+  lastGstCheck          DateTime?           @map("last_gst_check")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category              VendorCategory?     @relation(fields: [categoryId], references: [id])
+  purchaseOrders        PurchaseOrder[]
+  invoices              VendorInvoice[]
+  contracts             VendorContract[]
+  performanceReviews    VendorPerformance[]
+  staff                 VendorStaff[]
+
+  @@index([vendorCode])
+  @@index([status])
+  @@index([gstNumber])
+  @@map("vendor_profiles")
+}
+
+/// Purchase Order
+model PurchaseOrder {
+  id                    String              @id @default(cuid())
+  poNumber              String              @unique @map("po_number")
+  vendorId              String              @map("vendor_id")
+  projectId             String?             @map("project_id")
+  
+  // PO Details
+  poType                String              @default("MATERIAL") // MATERIAL, SERVICE, WORKS
+  subject               String
+  description           String?
+  
+  // Dates
+  poDate                DateTime            @map("po_date")
+  deliveryDate          DateTime?           @map("delivery_date")
+  actualDeliveryDate    DateTime?           @map("actual_delivery_date")
+  
+  // Amounts
+  subtotal              Float
+  taxAmount             Float               @default(0) @map("tax_amount")
+  totalAmount           Float               @map("total_amount")
+  
+  // Status
+  status                String              @default("DRAFT") // DRAFT, PENDING_APPROVAL, APPROVED, ISSUED, PARTIALLY_RECEIVED, COMPLETED, CANCELLED
+  
+  // Approval
+  approvedById          String?             @map("approved_by_id")
+  approvedAt            DateTime?           @map("approved_at")
+  
+  // Terms
+  termsAndConditions    String?             @map("terms_and_conditions")
+  paymentTerms          String?             @map("payment_terms")
+  
+  // Delivery
+  deliveryAddress       String?             @map("delivery_address")
+  deliveryInstructions  String?             @map("delivery_instructions")
+  
+  // Notes
+  internalNotes         String?             @map("internal_notes")
+  vendorNotes           String?             @map("vendor_notes")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  vendor                VendorProfile       @relation(fields: [vendorId], references: [id])
+  invoices              VendorInvoice[]
+
+  @@index([poNumber])
+  @@index([vendorId])
+  @@index([status])
+  @@map("purchase_orders")
+}
+
+/// Vendor Invoice
+model VendorInvoice {
+  id                    String              @id @default(cuid())
+  invoiceNumber         String              @unique @map("invoice_number")
+  vendorId              String              @map("vendor_id")
+  poId                  String?             @map("po_id")
+  
+  // Invoice Details
+  invoiceDate           DateTime            @map("invoice_date")
+  dueDate               DateTime            @map("due_date")
+  
+  // Amounts
+  subtotal              Float
+  taxAmount             Float               @default(0) @map("tax_amount")
+  totalAmount           Float               @map("total_amount")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, SUBMITTED, VERIFIED, APPROVED, PAID, PARTIALLY_PAID, REJECTED, OVERDUE
+  
+  // Payment
+  paidAmount            Float               @default(0) @map("paid_amount")
+  paymentDate           DateTime?           @map("payment_date")
+  paymentReference      String?             @map("payment_reference")
+  
+  // Verification
+  verifiedById          String?             @map("verified_by_id")
+  verifiedAt            DateTime?           @map("verified_at")
+  rejectionReason       String?             @map("rejection_reason")
+  
+  // GST Details
+  gstInvoiceNumber      String?             @map("gst_invoice_number")
+  gstSupplyType         String?             @map("gst_supply_type")
+  
+  // Documents
+  attachmentUrl         String?             @map("attachment_url")
+  
+  // Notes
+  notes                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  vendor                VendorProfile       @relation(fields: [vendorId], references: [id])
+  purchaseOrder         PurchaseOrder?      @relation(fields: [poId], references: [id])
+
+  @@index([invoiceNumber])
+  @@index([vendorId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("vendor_invoices")
+}
+
+/// Vendor Contract
+model VendorContract {
+  id                    String              @id @default(cuid())
+  vendorId              String              @map("vendor_id")
+  
+  // Contract Details
+  contractNumber        String              @unique @map("contract_number")
+  contractType          String              // SUPPLY, SERVICE, WORKS, CONSULTANCY
+  title                 String
+  description           String?
+  
+  // Scope
+  scopeOfWork           String?             @map("scope_of_work")
+  
+  // Timeline
+  startDate             DateTime            @map("start_date")
+  endDate               DateTime            @map("end_date")
+  
+  // Value
+  contractValue         Float               @map("contract_value")
+  currency              String              @default("INR")
+  
+  // Status
+  status                String              @default("DRAFT") // DRAFT, ACTIVE, EXPIRED, TERMINATED, RENEWED
+  
+  // Terms
+  termsAndConditions    String?             @map("terms_and_conditions")
+  paymentTerms          String?             @map("payment_terms")
+  
+  // Documents
+  contractDocument      String?             @map("contract_document")
+  
+  // Approval
+  approvedById          String?             @map("approved_by_id")
+  approvedAt            DateTime?           @map("approved_at")
+  
+  // Auto-renewal
+  autoRenewal           Boolean             @default(false) @map("auto_renewal")
+  renewalNoticeDays     Int?                @map("renewal_notice_days")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  vendor                VendorProfile       @relation(fields: [vendorId], references: [id])
+
+  @@index([contractNumber])
+  @@index([vendorId])
+  @@index([status])
+  @@map("vendor_contracts")
+}
+
+/// Vendor Performance Review
+model VendorPerformance {
+  id                    String              @id @default(cuid())
+  vendorId              String              @map("vendor_id")
+  
+  // Review Period
+  reviewPeriod          String              // Q1-2024, Q2-2024, etc.
+  reviewDate            DateTime            @map("review_date")
+  
+  // Ratings (1-5 scale)
+  qualityRating         Int                 @map("quality_rating")
+  deliveryRating        Int                 @map("delivery_rating")
+  communicationRating   Int                 @map("communication_rating")
+  pricingRating         Int                 @map("pricing_rating")
+  overallRating         Float               @map("overall_rating")
+  
+  // Metrics
+  totalOrders           Int                 @map("total_orders")
+  onTimeDeliveries      Int                 @map("on_time_deliveries")
+  delayedDeliveries     Int                 @map("delayed_deliveries")
+  rejectedOrders        Int                 @map("rejected_orders")
+  
+  // Financial
+  totalValue            Float               @map("total_value")
+  disputedAmount        Float               @default(0) @map("disputed_amount")
+  
+  // Feedback
+  strengths             String?
+  areasOfImprovement    String?             @map("areas_of_improvement")
+  recommendations       String?
+  
+  // Reviewer
+  reviewedById          String?             @map("reviewed_by_id")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  vendor                VendorProfile       @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId])
+  @@index([reviewPeriod])
+  @@map("vendor_performances")
+}
+
+// ============================================
+// VENDOR RBAC MODELS
+// ============================================
+
+/// Vendor Staff - Users working under a vendor
+model VendorStaff {
+  id                    String              @id @default(cuid())
+  vendorId              String              @map("vendor_id")
+  userId                String              @unique @map("user_id")
+  
+  // Staff Details
+  staffCode             String              @unique @map("staff_code")
+  designation           String?
+  department            String?
+  
+  // Access Control
+  accessLevel           String              @default("BASIC") // BASIC, STANDARD, ADMIN
+  canApproveOrders      Boolean             @default(false) @map("can_approve_orders")
+  canViewFinancials     Boolean             @default(false) @map("can_view_financials")
+  canManageStaff        Boolean             @default(false) @map("can_manage_staff")
+  
+  // Status
+  status                String              @default("ACTIVE") // ACTIVE, INACTIVE, SUSPENDED
+  invitedAt             DateTime?           @map("invited_at")
+  invitedBy             String?             @map("invited_by")
+  joinedAt              DateTime?           @map("joined_at")
+  
+  // Project Access
+  accessibleProjects    String?             @map("accessible_projects") // JSON array of project IDs
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  vendor                VendorProfile       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  staffRoles            VendorStaffRole[]
+  auditLogs             VendorAuditLog[]
+  
+  @@index([vendorId])
+  @@index([staffCode])
+  @@map("vendor_staff")
+}
+
+/// Vendor Role - Custom roles for vendor staff
+model VendorRole {
+  id                    String              @id @default(cuid())
+  vendorId              String?             @map("vendor_id") // null for system-defined roles
+  
+  // Role Details
+  code                  String              @unique
+  name                  String
+  description           String?
+  
+  // Role Type
+  type                  String              @default("VENDOR") // SYSTEM, VENDOR_CUSTOM
+  isSystem              Boolean             @default(false) @map("is_system")
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  // Access Scope
+  accessScope           String              @default("OWN") // OWN, DEPARTMENT, ALL
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  rolePermissions       VendorRolePermission[]
+  staffRoles            VendorStaffRole[]
+  
+  @@index([vendorId])
+  @@index([code])
+  @@map("vendor_roles")
+}
+
+/// Vendor Permission - Granular permissions for vendors
+model VendorPermission {
+  id                    String              @id @default(cuid())
+  
+  // Permission Details
+  code                  String              @unique
+  name                  String
+  description           String?
+  
+  // Grouping
+  module                String              // portal, orders, invoices, contracts, reports, settings
+  action                String              // view, create, edit, delete, approve, export
+  
+  // Scope
+  scope                 String              @default("OWN") // OWN, DEPARTMENT, ALL
+  
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  rolePermissions       VendorRolePermission[]
+  
+  @@index([code])
+  @@index([module])
+  @@unique([module, action, scope])
+  @@map("vendor_permissions")
+}
+
+/// Vendor Role Permission Mapping
+model VendorRolePermission {
+  id                    String              @id @default(cuid())
+  roleId                String              @map("role_id")
+  permissionId          String              @map("permission_id")
+  
+  // Conditions
+  conditions            String?             // JSON conditions for dynamic permissions
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  // Relations
+  role                  VendorRole          @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission            VendorPermission    @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  
+  @@unique([roleId, permissionId])
+  @@map("vendor_role_permissions")
+}
+
+/// Vendor Staff Role Assignment
+model VendorStaffRole {
+  id                    String              @id @default(cuid())
+  staffId               String              @map("staff_id")
+  roleId                String              @map("role_id")
+  
+  // Assignment Details
+  assignedById          String?             @map("assigned_by_id")
+  assignedAt            DateTime            @default(now()) @map("assigned_at")
+  isPrimary             Boolean             @default(false) @map("is_primary")
+  
+  // Status
+  isActive              Boolean             @default(true) @map("is_active")
+  expiresAt             DateTime?           @map("expires_at")
+  
+  // Relations
+  staff                 VendorStaff         @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  role                  VendorRole          @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  
+  @@unique([staffId, roleId])
+  @@index([staffId])
+  @@index([roleId])
+  @@map("vendor_staff_roles")
+}
+
+/// Vendor Audit Log - Track vendor portal activities
+model VendorAuditLog {
+  id                    String              @id @default(cuid())
+  staffId               String?             @map("staff_id")
+  
+  // Action Details
+  action                String              // e.g., "order.view", "invoice.download", "profile.update"
+  module                String              // portal, orders, invoices, contracts, reports
+  entityType            String              @map("entity_type")
+  entityId              String?             @map("entity_id")
+  
+  // Data
+  oldValue              String?             @map("old_value") // JSON
+  newValue              String?             @map("new_value") // JSON
+  
+  // Context
+  ipAddress             String?             @map("ip_address")
+  userAgent             String?             @map("user_agent")
+  
+  // Response
+  statusCode            Int?                @map("status_code")
+  errorMessage          String?             @map("error_message")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  // Relations
+  staff                 VendorStaff?        @relation(fields: [staffId], references: [id])
+  
+  @@index([staffId])
+  @@index([action])
+  @@index([module])
+  @@index([createdAt])
+  @@map("vendor_audit_logs")
+}
+
+// ============================================
+// SAAS MULTI-TENANT MODELS
+// ============================================
+
+/// Tenant/Company - Each company that buys the ERP
+model Tenant {
+  id                    String              @id @default(cuid())
+  
+  // Company Details
+  name                  String
+  slug                  String              @unique
+  logo                  String?
+  website               String?
+  
+  // Contact
+  email                 String
+  phone                 String?
+  address               String?
+  city                  String?
+  state                 String?
+  country               String              @default("India")
+  pincode               String?
+  
+  // Business Details
+  gstNumber             String?             @map("gst_number")
+  panNumber             String?             @map("pan_number")
+  industry              String?             // Real Estate, Construction, Property Management
+  companySize           String?             @map("company_size") // STARTUP, SMALL, MEDIUM, LARGE, ENTERPRISE
+  
+  // Settings
+  timezone              String              @default("Asia/Kolkata")
+  currency              String              @default("INR")
+  dateFormat            String              @default("DD/MM/YYYY") @map("date_format")
+  
+  // Status
+  status                String              @default("TRIAL") // TRIAL, ACTIVE, SUSPENDED, CANCELLED
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  // Onboarding
+  onboardingComplete    Boolean             @default(false) @map("onboarding_complete")
+  onboardingStep        Int                 @default(0) @map("onboarding_step")
+  
+  // White-labeling
+  customDomain          String?             @map("custom_domain")
+  primaryColor          String?             @map("primary_color")
+  
+  // Limits (can be overridden per tenant)
+  maxUsers              Int                 @default(10) @map("max_users")
+  maxProjects           Int                 @default(5) @map("max_projects")
+  maxProperties         Int                 @default(100) @map("max_properties")
+  maxStorageMB          Int                 @default(1000) @map("max_storage_mb")
+  
+  // Timestamps
+  trialEndsAt           DateTime?           @map("trial_ends_at")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  subscription          Subscription?
+  users                 UserTenant[]
+  usage                 TenantUsage[]
+  invoices              TenantInvoice[]
+  payments              TenantPayment[]
+  settings              TenantSetting[]
+  
+  @@index([status])
+  @@index([email])
+  @@map("tenants")
+}
+
+/// User-Tenant relationship (users belong to tenants)
+model UserTenant {
+  id                    String              @id @default(cuid())
+  userId                String              @map("user_id")
+  tenantId              String              @map("tenant_id")
+  
+  // Role within tenant
+  role                  String              @default("MEMBER") // OWNER, ADMIN, MEMBER
+  isPrimary             Boolean             @default(false) @map("is_primary")
+  
+  // Status
+  isActive              Boolean             @default(true) @map("is_active")
+  invitedBy             String?             @map("invited_by")
+  invitedAt             DateTime?           @map("invited_at")
+  joinedAt              DateTime            @default(now()) @map("joined_at")
+  
+  // Relations
+  // user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, tenantId])
+  @@index([tenantId])
+  @@map("user_tenants")
+}
+
+/// Subscription Plan - Available plans for purchase
+model SubscriptionPlan {
+  id                    String              @id @default(cuid())
+  
+  // Plan Details
+  name                  String              // Starter, Professional, Enterprise, Custom
+  code                  String              @unique // STARTER, PROFESSIONAL, ENTERPRISE
+  description           String?
+  
+  // Pricing
+  priceMonthly          Float               @map("price_monthly")
+  priceYearly           Float               @map("price_yearly")
+  currency              String              @default("INR")
+  
+  // Features (JSON)
+  features              String              // JSON array of feature strings
+  
+  // Limits
+  maxUsers              Int                 @map("max_users")
+  maxProjects           Int                 @map("max_projects")
+  maxProperties         Int                 @map("max_properties")
+  maxStorageMB          Int                 @map("max_storage_mb")
+  
+  // Modules included
+  modules               String?             // JSON array of module codes
+  
+  // Support
+  supportLevel          String              @default("EMAIL") // EMAIL, PRIORITY, DEDICATED
+  slaHours              Int                 @default(48) @map("sla_hours")
+  
+  // Status
+  isActive              Boolean             @default(true) @map("is_active")
+  sortOrder             Int                 @default(0) @map("sort_order")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  subscriptions         Subscription[]
+  
+  @@map("subscription_plans")
+}
+
+/// Subscription - Tenant's active subscription
+model Subscription {
+  id                    String              @id @default(cuid())
+  tenantId              String              @unique @map("tenant_id")
+  planId                String              @map("plan_id")
+  
+  // Billing
+  billingCycle          String              @default("MONTHLY") // MONTHLY, YEARLY
+  startDate             DateTime            @map("start_date")
+  endDate               DateTime            @map("end_date")
+  
+  // Pricing
+  baseAmount            Float               @map("base_amount")
+  discountPercent       Float               @default(0) @map("discount_percent")
+  discountAmount        Float               @default(0) @map("discount_amount")
+  finalAmount           Float               @map("final_amount")
+  
+  // Status
+  status                String              @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED, EXPIRED
+  autoRenew             Boolean             @default(true) @map("auto_renew")
+  cancelledAt           DateTime?           @map("cancelled_at")
+  cancelReason          String?             @map("cancel_reason")
+  
+  // Payment
+  paymentMethod         String?             @map("payment_method") // CARD, UPI, NETBANKING, WALLET
+  paymentMethodId       String?             @map("payment_method_id")
+  
+  // Trial
+  trialUsed             Boolean             @default(false) @map("trial_used")
+  
+  // Coupon
+  couponCode            String?             @map("coupon_code")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan                  SubscriptionPlan    @relation(fields: [planId], references: [id])
+  
+  @@index([status])
+  @@index([endDate])
+  @@map("subscriptions")
+}
+
+/// Tenant Usage - Track resource usage per tenant
+model TenantUsage {
+  id                    String              @id @default(cuid())
+  tenantId              String              @map("tenant_id")
+  
+  // Date
+  date                  DateTime            // Date of usage record
+  
+  // User stats
+  activeUsers           Int                 @default(0) @map("active_users")
+  totalLogins           Int                 @default(0) @map("total_logins")
+  
+  // Resource counts
+  leadCount             Int                 @default(0) @map("lead_count")
+  customerCount         Int                 @default(0) @map("customer_count")
+  propertyCount         Int                 @default(0) @map("property_count")
+  projectCount          Int                 @default(0) @map("project_count")
+  bookingCount          Int                 @default(0) @map("booking_count")
+  
+  // Storage
+  storageUsedMB         Float               @default(0) @map("storage_used_mb")
+  documentCount         Int                 @default(0) @map("document_count")
+  
+  // API
+  apiCalls              Int                 @default(0) @map("api_calls")
+  apiErrors             Int                 @default(0) @map("api_errors")
+  
+  // Notifications
+  emailsSent            Int                 @default(0) @map("emails_sent")
+  smsSent               Int                 @default(0) @map("sms_sent")
+  
+  // Feature usage
+  reportsGenerated      Int                 @default(0) @map("reports_generated")
+  exportsCount          Int                 @default(0) @map("exports_count")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  // Relations
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@unique([tenantId, date])
+  @@index([tenantId])
+  @@index([date])
+  @@map("tenant_usage")
+}
+
+/// Tenant Invoice - Billing invoices
+model TenantInvoice {
+  id                    String              @id @default(cuid())
+  tenantId              String              @map("tenant_id")
+  
+  // Invoice Details
+  invoiceNumber         String              @unique @map("invoice_number")
+  invoiceDate           DateTime            @map("invoice_date")
+  dueDate               DateTime            @map("due_date")
+  
+  // Period
+  periodStart           DateTime            @map("period_start")
+  periodEnd             DateTime            @map("period_end")
+  
+  // Amounts
+  subtotal              Float
+  taxAmount             Float               @default(0) @map("tax_amount")
+  discountAmount        Float               @default(0) @map("discount_amount")
+  totalAmount           Float               @map("total_amount")
+  
+  // Status
+  status                String              @default("DRAFT") // DRAFT, SENT, PAID, OVERDUE, CANCELLED
+  
+  // Items (JSON)
+  lineItems             String              @map("line_items") // JSON array
+  
+  // Notes
+  notes                 String?
+  
+  // Payment
+  paidAt                DateTime?           @map("paid_at")
+  paymentReference      String?             @map("payment_reference")
+  
+  // PDF
+  pdfUrl                String?             @map("pdf_url")
+  sentAt                DateTime?           @map("sent_at")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@index([tenantId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("tenant_invoices")
+}
+
+/// Tenant Payment - Payment records
+model TenantPayment {
+  id                    String              @id @default(cuid())
+  tenantId              String              @map("tenant_id")
+  invoiceId             String?             @map("invoice_id")
+  
+  // Payment Details
+  paymentNumber         String              @unique @map("payment_number")
+  amount                Float
+  
+  // Method
+  paymentMethod         String              @map("payment_method") // CARD, UPI, NETBANKING, WALLET, CHEQUE
+  transactionId         String?             @map("transaction_id")
+  
+  // Gateway
+  gateway               String?             // RAZORPAY, STRIPE, etc.
+  gatewayResponse       String?             @map("gateway_response") // JSON
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, COMPLETED, FAILED, REFUNDED
+  
+  // Dates
+  paidAt                DateTime?           @map("paid_at")
+  failedAt              DateTime?           @map("failed_at")
+  refundedAt            DateTime?           @map("refunded_at")
+  
+  // Notes
+  notes                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@index([tenantId])
+  @@index([status])
+  @@map("tenant_payments")
+}
+
+/// Tenant Settings - Custom settings per tenant
+model TenantSetting {
+  id                    String              @id @default(cuid())
+  tenantId              String              @map("tenant_id")
+  
+  // Setting Key-Value
+  key                   String
+  value                 String
+  
+  // Metadata
+  category              String              @default("general") // general, email, sms, payment, integration
+  isPublic              Boolean             @default(false) @map("is_public") // visible to tenant admin
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@unique([tenantId, key])
+  @@map("tenant_settings")
+}
+
+// ============================================
+// QUOTATION MANAGEMENT
+// ============================================
+
+/// Quotation/Offer Letter
+model Quotation {
+  id                    String              @id @default(cuid())
+  quotationNumber       String              @unique @map("quotation_number")
+  
+  // References
+  leadId                String              @map("lead_id")
+  propertyId            String              @map("property_id")
+  createdById           String?             @map("created_by_id")
+  
+  // Pricing
+  baseAmount            Float               @map("base_amount")
+  plcAmount             Float               @default(0) @map("plc_amount")
+  otherCharges          Float               @default(0) @map("other_charges")
+  otherChargesDesc      String?             @map("other_charges_desc")
+  discountAmount        Float               @default(0) @map("discount_amount")
+  discountReason        String?             @map("discount_reason")
+  gstPercentage         Float               @default(5) @map("gst_percentage")
+  gstAmount             Float               @map("gst_amount")
+  totalAmount           Float               @map("total_amount")
+  
+  // Payment Plan
+  paymentPlanType       String              @map("payment_plan_type") // FULL, CLP, PLP, TLP, CUSTOM
+  paymentMilestones     String?             @map("payment_milestones") // JSON array
+  
+  // Terms & Conditions
+  terms                 String?             // JSON array of terms
+  specialNotes          String?             @map("special_notes")
+  
+  // Validity
+  validityDate          DateTime            @map("validity_date")
+  
+  // Status
+  status                String              @default("DRAFT") // DRAFT, SENT, ACCEPTED, REJECTED, EXPIRED, CONVERTED
+  
+  // Tracking
+  sentAt                DateTime?           @map("sent_at")
+  acceptedAt            DateTime?           @map("accepted_at")
+  rejectedAt            DateTime?           @map("rejected_at")
+  rejectionReason       String?             @map("rejection_reason")
+  
+  // Conversion
+  convertedToBookingId  String?             @map("converted_to_booking_id")
+  
+  // Notes
+  notes                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  lead                  Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  property              Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  
+  @@index([leadId])
+  @@index([propertyId])
+  @@index([status])
+  @@index([validityDate])
+  @@map("quotations")
+}
+
+// ============================================
+// OFFERS & DISCOUNTS MANAGEMENT
+// ============================================
+
+/// Offer - Promotional offers and campaigns
+model Offer {
+  id                    String              @id @default(cuid())
+  offerCode             String              @unique @map("offer_code")
+  name                  String
+  description           String?
+  
+  // Offer Type
+  type                  String              // FLAT_DISCOUNT, PERCENTAGE_DISCOUNT, FREEBIE, COMBO, EARLY_BIRD, REFERRAL, LOYALTY, FESTIVE
+  category              String              // PROPERTY, PROJECT, PAYMENT, GENERAL
+  
+  // Discount Details
+  discountType          String              @map("discount_type") // PERCENTAGE, FLAT_AMOUNT
+  discountValue         Float               @map("discount_value")
+  maxDiscountAmount     Float?              @map("max_discount_amount") // Cap for percentage discounts
+  minBookingAmount      Float?              @map("min_booking_amount") // Minimum booking value to qualify
+  
+  // Applicability
+  projectIds            String?             @map("project_ids") // JSON array of project IDs
+  propertyIds           String?             @map("property_ids") // JSON array of specific property IDs
+  propertyTypes         String?             @map("property_types") // JSON array: [1BHK, 2BHK, etc.]
+  customerSegments      String?             @map("customer_segments") // JSON array: [NEW, REPEAT, VIP]
+  channelPartnerOnly    Boolean             @default(false) @map("channel_partner_only")
+  
+  // Validity
+  startDate             DateTime            @map("start_date")
+  endDate               DateTime            @map("end_date")
+  isLimitedTime         Boolean             @default(false) @map("is_limited_time")
+  
+  // Usage Limits
+  maxUsage              Int?                @map("max_usage") // Total times offer can be used
+  maxUsagePerCustomer   Int                 @default(1) @map("max_usage_per_customer")
+  currentUsage          Int                 @default(0) @map("current_usage")
+  
+  // Stackability
+  isStackable           Boolean             @default(false) @map("is_stackable")
+  stackableWith         String?             @map("stackable_with") // JSON array of offer codes
+  
+  // Benefits
+  freebies              String?             // JSON array of free items/services
+  cashbackAmount        Float?              @map("cashback_amount")
+  cashbackType          String?             @map("cashback_type") // FLAT, PERCENTAGE
+  cashbackValue         Float?              @map("cashback_value")
+  
+  // Terms
+  termsAndConditions    String?             @map("terms_and_conditions")
+  disclaimer            String?
+  
+  // Display
+  bannerImage           String?             @map("banner_image")
+  bannerText            String?             @map("banner_text")
+  showOnWebsite         Boolean             @default(true) @map("show_on_website")
+  showOnPortal          Boolean             @default(true) @map("show_on_portal")
+  highlightColor        String?             @map("highlight_color")
+  
+  // Priority & Status
+  priority              Int                 @default(0) // Higher priority offers applied first
+  status                String              @default("DRAFT") // DRAFT, ACTIVE, PAUSED, EXPIRED, DEPLETED
+  
+  // Approval Workflow
+  requiresApproval      Boolean             @default(false) @map("requires_approval")
+  approvedById          String?             @map("approved_by_id")
+  approvedAt            DateTime?           @map("approved_at")
+  
+  // Tracking
+  totalSavings          Float               @default(0) @map("total_savings") // Total discount given
+  totalBookings         Int                 @default(0) @map("total_bookings") // Bookings using this offer
+  
+  // Metadata
+  createdById           String?             @map("created_by_id")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  usages                OfferUsage[]
+  rules                 OfferRule[]
+  
+  @@index([offerCode])
+  @@index([status])
+  @@index([startDate, endDate])
+  @@index([type])
+  @@map("offers")
+}
+
+/// Offer Rule - Conditional rules for offer applicability
+model OfferRule {
+  id                    String              @id @default(cuid())
+  offerId               String              @map("offer_id")
+  
+  // Rule Details
+  ruleType              String              @map("rule_type") // PROPERTY_VALUE, PAYMENT_TIMING, FLOOR_SELECTION, COMBINATION
+  ruleName              String              @map("rule_name")
+  
+  // Conditions (JSON)
+  conditions            String              // JSON object with conditions
+  
+  // Outcome
+  additionalDiscount    Float?              @map("additional_discount")
+  additionalDiscountType String?            @map("additional_discount_type") // PERCENTAGE, FLAT
+  priority              Int                 @default(0)
+  
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  offer                 Offer               @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  
+  @@index([offerId])
+  @@map("offer_rules")
+}
+
+/// Offer Usage - Track offer usage per booking/quotation
+model OfferUsage {
+  id                    String              @id @default(cuid())
+  offerId               String              @map("offer_id")
+  
+  // Reference
+  referenceType         String              @map("reference_type") // BOOKING, QUOTATION
+  referenceId           String              @map("reference_id")
+  
+  // Customer
+  customerId            String              @map("customer_id")
+  
+  // Discount Applied
+  discountApplied       Float               @map("discount_applied")
+  discountType          String              @map("discount_type")
+  
+  // Additional Benefits
+  freebiesGiven         String?             @map("freebies_given") // JSON array
+  cashbackGiven         Float?              @map("cashback_given")
+  
+  // Status
+  status                String              @default("APPLIED") // APPLIED, REDEEMED, CANCELLED
+  
+  // Validation
+  isValidated           Boolean             @default(false) @map("is_validated")
+  validatedAt           DateTime?           @map("validated_at")
+  validatedById         String?             @map("validated_by_id")
+  
+  // Applied By
+  appliedById           String?             @map("applied_by_id")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  // Relations
+  offer                 Offer               @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  
+  @@unique([offerId, referenceType, referenceId])
+  @@index([offerId])
+  @@index([customerId])
+  @@index([referenceId])
+  @@map("offer_usages")
+}
+
+/// Discount Configuration - System-wide discount settings
+model DiscountConfiguration {
+  id                    String              @id @default(cuid())
+  name                  String
+  code                  String              @unique
+  
+  // Discount Type
+  type                  String              // VOLUME_DISCOUNT, LOYALTY_DISCOUNT, CHANNEL_PARTNER, EMPLOYEE, EARLY_BIRD, SPECIAL
+  category              String              // STANDARD, PROJECT_SPECIFIC, CUSTOMER_SPECIFIC
+  
+  // Discount Structure
+  discountType          String              @map("discount_type") // PERCENTAGE, FLAT_AMOUNT, TIERED
+  discountValue         Float               @map("discount_value")
+  
+  // Tiered Discount (JSON)
+  tiers                 String?             // JSON array: [{min: 5000000, max: 10000000, discount: 2}, ...]
+  
+  // Approval Thresholds
+  autoApprovalLimit     Float?              @map("auto_approval_limit") // Max discount auto-approved
+  approvalRequiredAbove Float?              @map("approval_required_above")
+  
+  // Validity
+  startDate             DateTime?           @map("start_date")
+  endDate               DateTime?           @map("end_date")
+  
+  // Status
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  // Notes
+  description           String?
+  terms                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([code])
+  @@index([type])
+  @@index([isActive])
+  @@map("discount_configurations")
+}
+
+/// Limited Time Flash Sale
+model FlashSale {
+  id                    String              @id @default(cuid())
+  name                  String
+  code                  String              @unique
+  
+  // Sale Details
+  description           String?
+  
+  // Timing
+  startDateTime         DateTime            @map("start_date_time")
+  endDateTime           DateTime            @map("end_date_time")
+  
+  // Flash Sale Discounts
+  discountType          String              @map("discount_type") // PERCENTAGE, FLAT_AMOUNT
+  discountValue         Float               @map("discount_value")
+  
+  // Applicable Properties
+  projectIds            String?             @map("project_ids") // JSON array
+  propertyIds           String?             @map("property_ids") // JSON array
+  
+  // Inventory
+  totalUnits            Int?                @map("total_units") // Total units in flash sale
+  bookedUnits           Int                 @default(0) @map("booked_units")
+  
+  // Urgency Elements
+  showCountdown         Boolean             @default(true) @map("show_countdown")
+  showUnitsLeft         Boolean             @default(true) @map("show_units_left")
+  minUrgencyThreshold   Int                 @default(5) @map("min_urgency_threshold")
+  
+  // Display
+  bannerImage           String?             @map("banner_image")
+  highlightColor        String?             @map("highlight_color")
+  
+  // Status
+  status                String              @default("SCHEDULED") // SCHEDULED, ACTIVE, ENDED, CANCELLED
+  
+  // Results
+  totalRevenue          Float               @default(0) @map("total_revenue")
+  totalDiscountGiven    Float               @default(0) @map("total_discount_given")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([code])
+  @@index([status])
+  @@index([startDateTime, endDateTime])
+  @@map("flash_sales")
+}
+
+/// Discount Approval Request
+model DiscountApproval {
+  id                    String              @id @default(cuid())
+  
+  // Reference
+  referenceType         String              @map("reference_type") // BOOKING, QUOTATION
+  referenceId           String              @map("reference_id")
+  
+  // Discount Details
+  requestedDiscount     Float               @map("requested_discount")
+  requestedDiscountType String              @map("requested_discount_type")
+  justification         String?
+  
+  // Hierarchy
+  requestedById         String              @map("requested_by_id")
+  requestedAt           DateTime            @default(now()) @map("requested_at")
+  
+  // Approval Chain
+  currentLevel          Int                 @default(1) @map("current_level")
+  totalLevels           Int                 @default(2) @map("total_levels")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
+  
+  // Approval History (JSON)
+  approvalHistory       String?             @map("approval_history") // JSON array of approvals
+  
+  // Final Decision
+  approvedDiscount      Float?              @map("approved_discount")
+  approvedById          String?             @map("approved_by_id")
+  approvedAt            DateTime?           @map("approved_at")
+  rejectionReason       String?             @map("rejection_reason")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([referenceId])
+  @@index([status])
+  @@index([requestedById])
+  @@map("discount_approvals")
+}
+
+// ============================================
+// DEMAND LETTER MODELS
+// ============================================
+
+/// Demand Letter - Payment demand letters sent to customers
+model DemandLetter {
+  id                    String              @id @default(cuid())
+  letterNumber          String              @unique @map("letter_number")
+  
+  // References
+  bookingId             String              @map("booking_id")
+  customerId            String              @map("customer_id")
+  
+  // Letter Type
+  templateType          String              @map("template_type") // FRIENDLY, FORMAL, FINAL
+  
+  // Content
+  subject               String
+  content               String
+  
+  // Outstanding Details
+  totalOutstanding      Float               @map("total_outstanding")
+  overduePaymentIds     String?             @map("overdue_payment_ids") // JSON array of payment IDs
+  
+  // Delivery
+  sentVia               String?             @map("sent_via") // EMAIL, SMS, WHATSAPP, PRINT
+  sentAt                DateTime?           @map("sent_at")
+  scheduledAt           DateTime?           @map("scheduled_at")
+  
+  // Status
+  status                String              @default("DRAFT") // DRAFT, SENT, DELIVERED, RESPONDED, PAID
+  
+  // Response Tracking
+  responseReceived      Boolean             @default(false) @map("response_received")
+  responseDate          DateTime?           @map("response_date")
+  responseNotes         String?             @map("response_notes")
+  
+  // Payment After Letter
+  paymentReceivedAfter  Boolean             @default(false) @map("payment_received_after")
+  amountReceivedAfter   Float               @default(0) @map("amount_received_after")
+  
+  // Additional Notes
+  additionalNotes       String?             @map("additional_notes")
+  
+  // Metadata
+  createdById           String?             @map("created_by_id")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([bookingId])
+  @@index([customerId])
+  @@index([status])
+  @@index([sentAt])
+  @@map("demand_letters")
+}
+
+// ============================================
+// PAYMENT GATEWAY MODELS
+// ============================================
+
+/// Payment Gateway Transaction
+model PaymentGatewayTransaction {
+  id                    String              @id @default(cuid())
+  transactionId         String              @unique @map("transaction_id")
+  orderId               String?             @map("order_id")
+  
+  // Links
+  bookingId             String?             @map("booking_id")
+  paymentScheduleId     String?             @map("payment_schedule_id")
+  customerId            String?             @map("customer_id")
+  
+  // Amount
+  amount                Float
+  currency              String              @default("INR")
+  
+  // Gateway details
+  gateway               String              // RAZORPAY, PAYTM, PHONEPE, STRIPE
+  gatewayOrderId        String?             @map("gateway_order_id")
+  gatewayPaymentId      String?             @map("gateway_payment_id")
+  gatewaySignature      String?             @map("gateway_signature")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, PROCESSING, COMPLETED, FAILED, REFUNDED, CANCELLED
+  
+  // Payment method
+  paymentMethod         String?             @map("payment_method") // UPI, CARD, NETBANKING, WALLET, EMI
+  paymentInstrument     String?             @map("payment_instrument")
+  
+  // Fees
+  gatewayFee            Float               @default(0) @map("gateway_fee")
+  gstOnFee              Float               @default(0) @map("gst_on_fee")
+  netAmount             Float               @default(0) @map("net_amount")
+  
+  // Timestamps
+  initiatedAt           DateTime            @default(now()) @map("initiated_at")
+  completedAt           DateTime?           @map("completed_at")
+  failedAt              DateTime?           @map("failed_at")
+  refundedAt            DateTime?           @map("refunded_at")
+  
+  // Error handling
+  errorCode             String?             @map("error_code")
+  errorMessage          String?             @map("error_message")
+  
+  // Refund details
+  refundId              String?             @map("refund_id")
+  refundAmount          Float?              @map("refund_amount")
+  refundReason          String?             @map("refund_reason")
+  
+  // Metadata
+  ipAddress             String?             @map("ip_address")
+  userAgent             String?             @map("user_agent")
+  deviceId              String?             @map("device_id")
+  
+  // Webhook data
+  webhookReceived       Boolean             @default(false) @map("webhook_received")
+  webhookData           String?             @map("webhook_data")
+  
+  notes                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([bookingId])
+  @@index([customerId])
+  @@index([status])
+  @@index([gateway])
+  @@map("payment_gateway_transactions")
+}
+
+// ============================================
+// DIGITAL SIGNATURE MODELS
+// ============================================
+
+/// Digital Signature Record
+model DigitalSignature {
+  id                    String              @id @default(cuid())
+  signatureId           String              @unique @map("signature_id")
+  
+  // Document reference
+  documentId            String              @map("document_id")
+  documentType          String              @map("document_type") // AGREEMENT, KYC, DEMAND_LETTER, RECEIPT
+  
+  // Signer details
+  signerId              String              @map("signer_id")
+  signerType            String              @map("signer_type") // CUSTOMER, WITNESS, LEGAL_MANAGER, SALES_EXECUTIVE
+  signerName            String              @map("signer_name")
+  signerEmail           String              @map("signer_email")
+  signerPhone           String              @map("signer_phone")
+  
+  // Signature method
+  method                String              // AADHAAR_ESIGN, DIGITAL_CERT, BIOMETRIC, OTP
+  
+  // Aadhaar eSign specific
+  aadhaarReference      String?             @map("aadhaar_reference")
+  aadhaarLast4          String?             @map("aadhaar_last_4")
+  
+  // Digital certificate
+  certificateId         String?             @map("certificate_id")
+  certificateIssuer     String?             @map("certificate_issuer")
+  certificateExpiry     DateTime?           @map("certificate_expiry")
+  
+  // Signature data
+  signatureData         String?             @map("signature_data")
+  signatureHash         String?             @map("signature_hash")
+  signedDocumentUrl     String?             @map("signed_document_url")
+  
+  // Geo & Device info
+  ipAddress             String?             @map("ip_address")
+  geoLocation           String?             @map("geo_location")
+  deviceId              String?             @map("device_id")
+  userAgent             String?             @map("user_agent")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, INITIATED, COMPLETED, FAILED, EXPIRED
+  
+  // Timestamps
+  initiatedAt           DateTime?           @map("initiated_at")
+  signedAt              DateTime?           @map("signed_at")
+  expiresAt             DateTime?           @map("expires_at")
+  
+  // Verification
+  verifiedAt            DateTime?           @map("verified_at")
+  verifiedById          String?             @map("verified_by_id")
+  
+  auditTrail            String?             @map("audit_trail")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([documentId])
+  @@index([signerId])
+  @@index([status])
+  @@map("digital_signatures")
+}
+
+/// Signed Document
+model SignedDocument {
+  id                    String              @id @default(cuid())
+  documentId            String              @unique @map("document_id")
+  
+  // Document details
+  documentType          String              @map("document_type")
+  documentName          String              @map("document_name")
+  originalUrl           String?             @map("original_url")
+  signedUrl             String?             @map("signed_url")
+  
+  // Related entities
+  bookingId             String?             @map("booking_id")
+  customerId            String?             @map("customer_id")
+  
+  // Signers
+  requiredSigners       Int                 @map("required_signers")
+  completedSigners      Int                 @default(0) @map("completed_signers")
+  
+  // Status
+  status                String              @default("DRAFT") // DRAFT, PENDING_SIGNATURES, COMPLETED, CANCELLED
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  completedAt           DateTime?           @map("completed_at")
+  
+  @@index([bookingId])
+  @@index([customerId])
+  @@map("signed_documents")
+}
+
+// ============================================
+// WHATSAPP INTEGRATION MODELS
+// ============================================
+
+/// WhatsApp Template
+model WhatsAppTemplate {
+  id                    String              @id @default(cuid())
+  templateId            String              @unique @map("template_id")
+  name                  String
+  category              String              // TRANSACTIONAL, MARKETING, AUTHENTICATION
+  language              String              @default("en")
+  
+  // Content
+  header                String?
+  body                  String
+  footer                String?
+  buttons               String?             // JSON array
+  
+  // Variables
+  variables             String?             // JSON array
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, APPROVED, REJECTED
+  rejectionReason       String?             @map("rejection_reason")
+  
+  // Meta approval
+  metaTemplateId        String?             @map("meta_template_id")
+  approvedAt            DateTime?           @map("approved_at")
+  
+  usageCount            Int                 @default(0) @map("usage_count")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([category])
+  @@index([status])
+  @@map("whatsapp_templates")
+}
+
+/// WhatsApp Message
+model WhatsAppMessage {
+  id                    String              @id @default(cuid())
+  messageId             String              @unique @map("message_id")
+  
+  // Conversation
+  conversationId        String              @map("conversation_id")
+  
+  // Recipient
+  recipientPhone        String              @map("recipient_phone")
+  recipientName         String?             @map("recipient_name")
+  
+  // Related entity
+  leadId                String?             @map("lead_id")
+  customerId            String?             @map("customer_id")
+  bookingId             String?             @map("booking_id")
+  
+  // Sender
+  senderId              String?             @map("sender_id")
+  senderType            String?             @map("sender_type")
+  
+  // Direction
+  direction             String              // OUTBOUND, INBOUND
+  
+  // Content
+  messageType           String              @map("message_type") // TEXT, IMAGE, DOCUMENT, TEMPLATE, INTERACTIVE
+  templateId            String?             @map("template_id")
+  content               String?
+  mediaUrl              String?             @map("media_url")
+  mediaType             String?             @map("media_type")
+  
+  // Status
+  status                String              @default("QUEUED") // QUEUED, SENT, DELIVERED, READ, FAILED
+  errorMessage          String?             @map("error_message")
+  
+  // Meta IDs
+  metaMessageId         String?             @map("meta_message_id")
+  
+  // Timestamps
+  sentAt                DateTime?           @map("sent_at")
+  deliveredAt           DateTime?           @map("delivered_at")
+  readAt                DateTime?           @map("read_at")
+  failedAt              DateTime?           @map("failed_at")
+  
+  // Reply tracking
+  replyToMessageId      String?             @map("reply_to_message_id")
+  
+  // Automation
+  isAutomated           Boolean             @default(false) @map("is_automated")
+  automationRule        String?             @map("automation_rule")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([leadId])
+  @@index([customerId])
+  @@index([recipientPhone])
+  @@index([status])
+  @@map("whatsapp_messages")
+}
+
+/// WhatsApp Conversation
+model WhatsAppConversation {
+  id                    String              @id @default(cuid())
+  conversationId        String              @unique @map("conversation_id")
+  
+  // Contact
+  phone                 String
+  name                  String?
+  
+  // Related entity
+  leadId                String?             @map("lead_id")
+  customerId            String?             @map("customer_id")
+  
+  // Assignment
+  assignedToId          String?             @map("assigned_to_id")
+  
+  // Status
+  status                String              @default("ACTIVE") // ACTIVE, RESOLVED, PENDING
+  lastMessageAt         DateTime?           @map("last_message_at")
+  lastMessagePreview    String?             @map("last_message_preview")
+  unreadCount           Int                 @default(0) @map("unread_count")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([leadId])
+  @@index([phone])
+  @@index([assignedToId])
+  @@map("whatsapp_conversations")
+}
+
+/// WhatsApp Campaign
+model WhatsAppCampaign {
+  id                    String              @id @default(cuid())
+  campaignId            String              @unique @map("campaign_id")
+  name                  String
+  description           String?
+  
+  // Template
+  templateId            String              @map("template_id")
+  
+  // Targeting
+  targetAudience        String              @map("target_audience")
+  targetFilters         String?             @map("target_filters")
+  estimatedRecipients   Int                 @default(0) @map("estimated_recipients")
+  
+  // Schedule
+  scheduleType          String              @map("schedule_type") // IMMEDIATE, SCHEDULED, RECURRING
+  scheduledAt           DateTime?           @map("scheduled_at")
+  
+  // Status
+  status                String              @default("DRAFT") // DRAFT, SCHEDULED, RUNNING, COMPLETED, CANCELLED
+  
+  // Stats
+  totalSent             Int                 @default(0) @map("total_sent")
+  totalDelivered        Int                 @default(0) @map("total_delivered")
+  totalRead             Int                 @default(0) @map("total_read")
+  totalReplied          Int                 @default(0) @map("total_replied")
+  totalFailed           Int                 @default(0) @map("total_failed")
+  
+  // Timestamps
+  startedAt             DateTime?           @map("started_at")
+  completedAt           DateTime?           @map("completed_at")
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([status])
+  @@map("whatsapp_campaigns")
+}
+
+/// WhatsApp Automation Rule
+model WhatsAppAutomation {
+  id                    String              @id @default(cuid())
+  name                  String
+  description           String?
+  
+  // Trigger
+  triggerType           String              @map("trigger_type") // LEAD_CREATED, LEAD_STATUS_CHANGE, PAYMENT_DUE, BIRTHDAY, INACTIVE_LEAD
+  triggerConditions     String?             @map("trigger_conditions")
+  
+  // Action
+  templateId            String              @map("template_id")
+  delayMinutes          Int                 @default(0) @map("delay_minutes")
+  
+  // Status
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  triggerCount          Int                 @default(0) @map("trigger_count")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([triggerType])
+  @@map("whatsapp_automations")
+}
+
+// ============================================
+// GANTT CHART / PROJECT TIMELINE MODELS
+// ============================================
+
+/// Gantt Task
+model GanttTask {
+  id                    String              @id @default(cuid())
+  projectId             String              @map("project_id")
+  towerId               String?             @map("tower_id")
+  
+  // Task details
+  name                  String
+  description           String?
+  type                  String              // PHASE, TASK, MILESTONE, GROUP
+  
+  // Hierarchy
+  parentId              String?             @map("parent_id")
+  order                 Int                 @default(0)
+  indentLevel           Int                 @default(0) @map("indent_level")
+  
+  // Dates
+  plannedStartDate      DateTime            @map("planned_start_date")
+  plannedEndDate        DateTime            @map("planned_end_date")
+  actualStartDate       DateTime?           @map("actual_start_date")
+  actualEndDate         DateTime?           @map("actual_end_date")
+  
+  // Progress
+  progress              Float               @default(0)
+  status                String              @default("NOT_STARTED") // NOT_STARTED, IN_PROGRESS, COMPLETED, ON_HOLD, CANCELLED
+  
+  // Duration
+  durationDays          Int                 @map("duration_days")
+  durationType          String              @default("WORKING") @map("duration_type")
+  
+  // Resources
+  assignedToId          String?             @map("assigned_to_id")
+  
+  // Cost
+  budgetedCost          Float?              @map("budgeted_cost")
+  actualCost            Float?              @map("actual_cost")
+  
+  // Delay tracking
+  delayDays             Int                 @default(0) @map("delay_days")
+  delayReason           String?             @map("delay_reason")
+  
+  // Construction phase link
+  constructionPhaseId   String?             @map("construction_phase_id")
+  
+  // Color coding
+  color                 String?
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([projectId])
+  @@index([towerId])
+  @@index([status])
+  @@map("gantt_tasks")
+}
+
+/// Gantt Dependency
+model GanttDependency {
+  id                    String              @id @default(cuid())
+  
+  // Tasks
+  predecessorId         String              @map("predecessor_id")
+  successorId           String              @map("successor_id")
+  
+  // Dependency type
+  type                  String              // FS, SS, FF, SF
+  lagDays               Int                 @default(0) @map("lag_days")
+  
+  // Critical path
+  isCritical            Boolean             @default(false) @map("is_critical")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  @@unique([predecessorId, successorId])
+  @@map("gantt_dependencies")
+}
+
+/// Gantt Milestone
+model GanttMilestone {
+  id                    String              @id @default(cuid())
+  projectId             String              @map("project_id")
+  
+  name                  String
+  description           String?
+  
+  // Date
+  plannedDate           DateTime            @map("planned_date")
+  actualDate            DateTime?           @map("actual_date")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, ACHIEVED, DELAYED, CANCELLED
+  
+  // Visibility
+  isMajor               Boolean             @default(false) @map("is_major")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([projectId])
+  @@map("gantt_milestones")
+}
+
+/// Gantt Resource Allocation
+model GanttResource {
+  id                    String              @id @default(cuid())
+  taskId                String              @map("task_id")
+  
+  // Resource details
+  resourceType          String              @map("resource_type") // PERSON, EQUIPMENT, MATERIAL
+  resourceId            String?             @map("resource_id")
+  name                  String
+  
+  // Allocation
+  allocatedUnits        Float               @default(1) @map("allocated_units")
+  allocationType        String              @default("PERCENTAGE") @map("allocation_type")
+  
+  // Cost
+  ratePerUnit           Float?              @map("rate_per_unit")
+  totalCost             Float?              @map("total_cost")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  @@index([taskId])
+  @@map("gantt_resources")
+}
+
+/// Project Schedule Snapshot
+model ProjectScheduleSnapshot {
+  id                    String              @id @default(cuid())
+  projectId             String              @map("project_id")
+  
+  snapshotDate          DateTime            @map("snapshot_date")
+  snapshotType          String              @map("snapshot_type") // BASELINE, WEEKLY, MILESTONE
+  
+  // Snapshot data
+  tasksData             String              @map("tasks_data")
+  
+  // Summary
+  totalTasks            Int                 @map("total_tasks")
+  completedTasks        Int                 @map("completed_tasks")
+  overallProgress       Float               @map("overall_progress")
+  
+  // Date comparisons
+  plannedEndDate        DateTime            @map("planned_end_date")
+  projectedEndDate      DateTime?           @map("projected_end_date")
+  delayDays             Int                 @default(0) @map("delay_days")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  @@index([projectId])
+  @@index([snapshotDate])
+  @@map("project_schedule_snapshots")
+}
+
+// ============================================
+// TALLY INTEGRATION MODELS
+// ============================================
+
+/// Tally Configuration
+model TallyConfiguration {
+  id                    String              @id @default(cuid())
+  
+  // Connection
+  tallyHost             String              @map("tally_host")
+  tallyPort             Int                 @default(9000) @map("tally_port")
+  
+  // Company
+  companyName           String              @map("company_name")
+  
+  // Sync settings
+  autoSyncEnabled       Boolean             @default(false) @map("auto_sync_enabled")
+  syncIntervalMinutes   Int                 @default(60) @map("sync_interval_minutes")
+  lastSyncAt            DateTime?           @map("last_sync_at")
+  
+  // Sync scope
+  syncPayments          Boolean             @default(true) @map("sync_payments")
+  syncInvoices          Boolean             @default(true) @map("sync_invoices")
+  syncReceipts          Boolean             @default(true) @map("sync_receipts")
+  syncJournals          Boolean             @default(false) @map("sync_journals")
+  
+  // GST settings
+  gstin                 String?
+  
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@map("tally_configurations")
+}
+
+/// Tally Ledger Mapping
+model TallyLedgerMapping {
+  id                    String              @id @default(cuid())
+  
+  // ERP entity
+  entityType            String              @map("entity_type")
+  entityId              String?             @map("entity_id")
+  
+  // ERP account
+  erpAccountType        String              @map("erp_account_type")
+  erpAccountId          String?             @map("erp_account_id")
+  
+  // Tally ledger
+  tallyLedgerName       String              @map("tally_ledger_name")
+  tallyLedgerParent     String?             @map("tally_ledger_parent")
+  tallyGroup            String?             @map("tally_group")
+  
+  // GST details
+  gstRate               Float?
+  gstNature             String?             @map("gst_nature")
+  
+  isActive              Boolean             @default(true) @map("is_active")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@unique([entityType, erpAccountType, erpAccountId])
+  @@map("tally_ledger_mappings")
+}
+
+/// Tally Sync Record
+model TallySync {
+  id                    String              @id @default(cuid())
+  syncId                String              @unique @map("sync_id")
+  
+  // Sync type
+  syncType              String              @map("sync_type")
+  syncDirection         String              @map("sync_direction")
+  
+  // ERP record
+  erpEntityType         String              @map("erp_entity_type")
+  erpEntityId           String              @map("erp_entity_id")
+  
+  // Tally record
+  tallyVoucherType      String?             @map("tally_voucher_type")
+  tallyVoucherNumber    String?             @map("tally_voucher_number")
+  tallyGuid             String?             @map("tally_guid")
+  
+  // Amount
+  amount                Float
+  syncDate              DateTime            @map("sync_date")
+  
+  // Status
+  status                String              @default("PENDING") // PENDING, SYNCED, FAILED, CONFLICT
+  
+  // Error details
+  errorMessage          String?             @map("error_message")
+  retryCount            Int                 @default(0) @map("retry_count")
+  
+  // Payloads
+  erpPayload            String?             @map("erp_payload")
+  tallyPayload          String?             @map("tally_payload")
+  
+  // Timestamps
+  syncedAt              DateTime?           @map("synced_at")
+  failedAt              DateTime?           @map("failed_at")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+  
+  @@index([erpEntityType, erpEntityId])
+  @@index([status])
+  @@map("tally_syncs")
+}
+
+/// Tally Sync Log
+model TallySyncLog {
+  id                    String              @id @default(cuid())
+  
+  // Sync session
+  syncSessionId         String              @map("sync_session_id")
+  
+  // Operation
+  operation             String              // SYNC_ALL, SYNC_PAYMENTS, SYNC_INVOICES, RECONCILE
+  
+  // Stats
+  totalRecords          Int                 @default(0) @map("total_records")
+  successCount          Int                 @default(0) @map("success_count")
+  failureCount          Int                 @default(0) @map("failure_count")
+  conflictCount         Int                 @default(0) @map("conflict_count")
+  
+  // Status
+  status                String              @default("RUNNING") // RUNNING, COMPLETED, FAILED, CANCELLED
+  
+  // Duration
+  startedAt             DateTime            @map("started_at")
+  completedAt           DateTime?           @map("completed_at")
+  durationMs            Int?                @map("duration_ms")
+  
+  // Details
+  details               String?
+  
+  // Error
+  errorMessage          String?             @map("error_message")
+  
+  // Trigger
+  triggeredBy           String?             @map("triggered_by")
+  triggerType           String              @map("trigger_type")
+  
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  @@index([syncSessionId])
+  @@index([startedAt])
+  @@map("tally_sync_logs")
+}
