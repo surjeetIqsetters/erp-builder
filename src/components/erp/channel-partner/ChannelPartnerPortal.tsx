@@ -64,6 +64,8 @@ import {
   CreditCard
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useLeads, useChannelPartners, useCommissions } from '@/hooks/use-erp-api';
+import { Loader2 } from 'lucide-react';
 
 // ============================================
 // TYPES
@@ -210,13 +212,50 @@ const mockPayouts: PayoutRecord[] = [
 export function ChannelPartnerPortal() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [profile] = useState<PartnerProfile>(mockPartnerProfile);
-  const [stats] = useState<PartnerDashboardStats>(mockDashboardStats);
+  const [stats, setStats] = useState<PartnerDashboardStats>(mockDashboardStats);
   const [leads, setLeads] = useState<LeadSubmission[]>(mockLeads);
-  const [commissions] = useState<CommissionRecord[]>(mockCommissions);
+  const [commissions, setCommissions] = useState<CommissionRecord[]>(mockCommissions);
   const [payouts] = useState<PayoutRecord[]>(mockPayouts);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [useRealData, setUseRealData] = useState(false);
   const { toast } = useToast();
+
+  // Fetch real data from APIs
+  const { data: leadsData, isLoading: leadsLoading } = useLeads({ limit: 50 });
+  const { data: channelPartnersData, isLoading: partnersLoading } = useChannelPartners({ limit: 1 });
+  const { data: commissionsData, isLoading: commissionsLoading } = useCommissions({ limit: 50 });
+
+  const isLoading = leadsLoading || partnersLoading || commissionsLoading;
+
+  // Update data when API loads
+  React.useEffect(() => {
+    if (leadsData?.leads) {
+      const apiLeads = leadsData.leads.map((l: { id: string; customerName?: string; customerPhone?: string; customerEmail?: string; projectName?: string; budgetMin?: number; budgetMax?: number; status: string; createdAt: string }) => ({
+        id: l.id,
+        customerName: l.customerName || 'Customer',
+        customerPhone: l.customerPhone || '',
+        customerEmail: l.customerEmail,
+        projectInterest: l.projectName,
+        budgetMin: l.budgetMin,
+        budgetMax: l.budgetMax,
+        status: l.status as LeadSubmission['status'],
+        createdAt: l.createdAt,
+      }));
+      setLeads(apiLeads);
+      setStats(prev => ({ ...prev, totalLeads: leadsData.leads.length }));
+      setUseRealData(true);
+    }
+  }, [leadsData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   // ============================================
   // COMPUTED VALUES

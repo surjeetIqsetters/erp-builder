@@ -8,7 +8,7 @@
 
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
@@ -34,7 +34,9 @@ import {
   Download,
   TrendingUp,
   TrendingDown,
+  Loader2,
 } from 'lucide-react';
+import { useDashboardStats, useSalesReport, useRevenueReport } from '@/hooks/use-erp-api';
 
 // ============================================
 // TYPES
@@ -346,12 +348,20 @@ function RecentActivityFeed() {
 export function AdvancedAnalyticsDashboard() {
   const [timeRange, setTimeRange] = useState('month');
   const [projectFilter, setProjectFilter] = useState('all');
-  const [isLoading, setIsLoading] = useState(false);
 
-  const handleRefresh = async () => {
-    setIsLoading(true);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    setIsLoading(false);
+  // Fetch real data from APIs
+  const { data: dashboardStats, isLoading: statsLoading, refetch: refetchStats } = useDashboardStats(
+    projectFilter !== 'all' ? projectFilter : undefined
+  );
+  const { data: salesData, isLoading: salesLoading, refetch: refetchSales } = useSalesReport();
+  const { data: revenueData, isLoading: revenueLoading, refetch: refetchRevenue } = useRevenueReport();
+
+  const isLoading = statsLoading || salesLoading || revenueLoading;
+
+  const handleRefresh = () => {
+    refetchStats();
+    refetchSales();
+    refetchRevenue();
   };
 
   return (
@@ -396,7 +406,7 @@ export function AdvancedAnalyticsDashboard() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {mockKPIs.map((kpi, index) => (
+        {(dashboardStats?.kpis || mockKPIs).map((kpi, index) => (
           <KPICard key={index} data={kpi} />
         ))}
       </div>

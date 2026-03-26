@@ -17,8 +17,9 @@ import {
   Shield, FileCheck, Calendar, AlertTriangle, CheckCircle, Clock,
   Building2, Bell, Eye, Edit, Plus, ArrowUpRight, Download, Upload,
   FileText, AlertCircle, CheckCircle2, XCircle, RefreshCw, Search,
-  ClipboardList, FileWarning, FileSignature, Activity
+  ClipboardList, FileWarning, FileSignature, Activity, Loader2
 } from 'lucide-react';
+import { useCompliance } from '@/hooks/use-erp-api';
 
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
 
@@ -116,12 +117,40 @@ export function ComplianceOfficerPortal() {
   const [selectedFiling, setSelectedFiling] = useState<typeof mockFilingCalendar[0] | null>(null);
   const [selectedPolicy, setSelectedPolicy] = useState<typeof mockPolicyChecklist[0] | null>(null);
   const [selectedAudit, setSelectedAudit] = useState<typeof mockAuditDocs[0] | null>(null);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: complianceData, isLoading: complianceLoading, refetch: refetchCompliance } = useCompliance({ limit: 50 });
+
+  const isLoading = complianceLoading;
+
+  // Use real compliance data when available
+  const complianceItems = useRealData && complianceData?.items ? complianceData.items : [];
+  const complianceSummary = complianceData?.summary || { total: 0, compliant: 0, dueSoon: 0, overdue: 0, pending: 0 };
+
+  // Enable real data when API has loaded
+  React.useEffect(() => {
+    if (complianceData) {
+      setUseRealData(true);
+    }
+  }, [complianceData]);
 
   // Calculate stats
-  const reraComplianceRate = Math.round((mockRERAProjects.filter(p => p.quarterlyFiling === 'COMPLIANT').length / mockRERAProjects.length) * 100);
-  const pendingFilings = mockFilingCalendar.filter(f => f.status === 'PENDING' || f.status === 'OVERDUE').length;
+  const reraComplianceRate = complianceSummary.total > 0 
+    ? Math.round((complianceSummary.compliant / complianceSummary.total) * 100)
+    : Math.round((mockRERAProjects.filter(p => p.quarterlyFiling === 'COMPLIANT').length / mockRERAProjects.length) * 100);
+  const pendingFilings = complianceSummary.dueSoon + complianceSummary.overdue || mockFilingCalendar.filter(f => f.status === 'PENDING' || f.status === 'OVERDUE').length;
   const policyViolations = mockPolicyChecklist.filter(p => p.status === 'NON_COMPLIANT' || p.status === 'PARTIAL').length;
   const auditScore = Math.round(mockAuditDocs.filter(a => a.status === 'COMPLETED').reduce((acc, a) => acc + (a.findings === 0 ? 100 : 80), 0) / mockAuditDocs.filter(a => a.status === 'COMPLETED').length || 75);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getRERAStatusColor = (status: string) => {
     switch (status) {

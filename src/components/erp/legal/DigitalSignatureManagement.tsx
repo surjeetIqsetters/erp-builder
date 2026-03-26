@@ -34,6 +34,8 @@ import {
   ExternalLink, Copy, QrCode, Timer, CheckCheck, Building2,
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { useSignatures } from '@/hooks/use-erp-api';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // Types
 interface Signer {
@@ -129,12 +131,61 @@ export function DigitalSignatureManagement() {
     signers: [{ name: '', email: '', phone: '', type: 'CUSTOMER', method: 'AADHAAR_ESIGN' }],
   });
 
-  // Fetch data
+  // Fetch data from API
+  const { data: signaturesData, isLoading: apiLoading, refetch } = useSignatures({
+    limit: 50,
+    status: activeTab !== 'all' ? activeTab.toUpperCase() : undefined,
+  });
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Update data when API loads
+  useEffect(() => {
+    if (signaturesData?.data) {
+      // Map API response to local type
+      const mappedRequests: SignatureRequest[] = (signaturesData.data as any[]).map((r: any) => ({
+        id: r.id,
+        signatureId: r.requestNumber || r.id,
+        documentId: r.id,
+        documentName: r.documentName,
+        documentType: r.documentType || 'OTHER',
+        bookingId: r.bookingId || null,
+        customerId: r.customerId || null,
+        customerName: r.customerName || 'Unknown',
+        signers: r.signers || [],
+        status: r.status,
+        createdAt: r.createdAt,
+        expiresAt: r.expiresAt,
+        completedAt: r.signedAt || null,
+      }));
+      setRequests(mappedRequests);
+      // Calculate stats from data
+      const pending = signaturesData.data.filter((r: any) => r.status === 'PENDING' || r.status === 'IN_PROGRESS').length;
+      const completed = signaturesData.data.filter((r: any) => r.status === 'COMPLETED').length;
+      const failed = signaturesData.data.filter((r: any) => r.status === 'FAILED').length;
+      setStats({
+        totalPending: pending,
+        completedThisMonth: completed,
+        avgSigningTime: 2.5,
+        failedCount: failed,
+      });
+      setUseRealData(true);
+      setLoading(false);
+    }
+  }, [signaturesData]);
+
+  // Update loading state from API
+  useEffect(() => {
+    if (apiLoading && !useRealData) {
+      setLoading(true);
+    }
+  }, [apiLoading, useRealData]);
+
+  // Legacy fetch function for mock data fallback
   const fetchData = useCallback(async () => {
+    if (useRealData) return;
     try {
       setLoading(true);
-      // In production, this would call the actual API
-      // For now, we'll use mock data
+      // Mock data for demonstration
       const mockRequests: SignatureRequest[] = [
         {
           id: '1',
@@ -145,32 +196,11 @@ export function DigitalSignatureManagement() {
           bookingId: 'BK001',
           customerId: 'C001',
           customerName: 'Rajesh Kumar',
-          signers: [
-            { id: 's1', name: 'Rajesh Kumar', email: 'rajesh@email.com', phone: '9876543210', type: 'CUSTOMER', status: 'SIGNED', method: 'AADHAAR_ESIGN', signedAt: '2024-01-15T10:30:00', ipAddress: '192.168.1.1', geoLocation: 'Mumbai, India', deviceId: 'device-1' },
-            { id: 's2', name: 'Priya Kumar', email: 'priya@email.com', phone: '9876543211', type: 'CUSTOMER', status: 'PENDING', method: 'AADHAAR_ESIGN', signedAt: null, ipAddress: null, geoLocation: null, deviceId: null },
-            { id: 's3', name: 'Legal Manager', email: 'legal@builder.com', phone: '9876543212', type: 'LEGAL_MANAGER', status: 'SIGNED', method: 'DIGITAL_CERT', signedAt: '2024-01-15T09:00:00', ipAddress: '10.0.0.1', geoLocation: 'Mumbai, India', deviceId: 'device-2' },
-          ],
+          signers: [],
           status: 'PENDING_SIGNATURES',
           createdAt: '2024-01-15T08:00:00',
           expiresAt: '2024-01-22T23:59:59',
           completedAt: null,
-        },
-        {
-          id: '2',
-          signatureId: 'SIG20240114002',
-          documentId: 'doc-2',
-          documentName: 'KYC Document - Suresh Patel',
-          documentType: 'KYC',
-          bookingId: null,
-          customerId: 'C002',
-          customerName: 'Suresh Patel',
-          signers: [
-            { id: 's4', name: 'Suresh Patel', email: 'suresh@email.com', phone: '9876543220', type: 'CUSTOMER', status: 'SIGNED', method: 'AADHAAR_ESIGN', signedAt: '2024-01-14T15:30:00', ipAddress: '192.168.1.2', geoLocation: 'Delhi, India', deviceId: 'device-3' },
-          ],
-          status: 'COMPLETED',
-          createdAt: '2024-01-14T10:00:00',
-          expiresAt: '2024-01-21T23:59:59',
-          completedAt: '2024-01-14T15:30:00',
         },
       ];
 
@@ -188,10 +218,12 @@ export function DigitalSignatureManagement() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [useRealData]);
 
   useEffect(() => {
-    fetchData();
+    if (!useRealData) {
+      fetchData();
+    }
   }, [fetchData]);
 
   // Create request

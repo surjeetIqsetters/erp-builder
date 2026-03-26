@@ -91,7 +91,9 @@ import {
   ChevronRight,
   X,
   TrendingUp,
+  Loader2,
 } from 'lucide-react';
+import { useSupportTickets } from '@/hooks/use-erp-api';
 
 // Types
 interface TicketData {
@@ -475,6 +477,32 @@ function SupportExecutivePortal() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: ticketsData, isLoading, refetch: refetchTickets } = useSupportTickets({ limit: 50 });
+
+  // Update tickets when API data loads
+  useEffect(() => {
+    if (ticketsData?.tickets) {
+      const apiTickets: TicketData[] = ticketsData.tickets.map((t: { id: string; subject: string; customer?: { name: string; email: string }; status: string; priority: string; category?: string; createdAt: string; updatedAt: string; assignedTo?: { name: string }; description?: string }) => ({
+        id: t.id,
+        subject: t.subject,
+        customer: t.customer?.name || 'Customer',
+        customerEmail: t.customer?.email || '',
+        status: t.status === 'RESOLVED' ? 'resolved' : t.status === 'IN_PROGRESS' ? 'in_progress' : 'open',
+        priority: t.priority === 'URGENT' ? 'critical' : t.priority?.toLowerCase() as TicketData['priority'],
+        category: t.category || 'General',
+        slaDeadline: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        createdAt: new Date(t.createdAt),
+        lastUpdated: new Date(t.updatedAt || t.createdAt),
+        assignedBy: t.assignedTo?.name || 'System',
+        description: t.description || '',
+      }));
+      setTickets(apiTickets);
+      setUseRealData(true);
+    }
+  }, [ticketsData]);
 
   // Stats calculations
   const myTickets = tickets.filter(t => t.status !== 'resolved').length;

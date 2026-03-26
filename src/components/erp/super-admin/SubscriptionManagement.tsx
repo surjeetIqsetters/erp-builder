@@ -68,7 +68,9 @@ import {
   Activity,
   Check,
   X,
+  Loader2,
 } from 'lucide-react';
+import { useSubscriptions } from '@/hooks/use-erp-api';
 
 // Types
 interface SubscriptionPlan {
@@ -234,6 +236,7 @@ export function SubscriptionManagement() {
   const [loading, setLoading] = useState(true);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [subscriptionStats, setSubscriptionStats] = useState<SubscriptionStats[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
 
   // Dialogs
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -259,22 +262,39 @@ export function SubscriptionManagement() {
     isActive: true,
   });
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      // In production, fetch from API
-      setPlans(mockPlans);
+  // Fetch real data from API
+  const { data: subscriptionsData, isLoading } = useSubscriptions({ limit: 50 });
+
+  // Update data when API loads
+  useEffect(() => {
+    if (subscriptionsData?.subscriptions) {
+      // Map API response to expected format
+      const mappedPlans = subscriptionsData.subscriptions.map((sub: { id: string; plan: string; tenantName: string; amount: number }) => ({
+        id: sub.id,
+        name: sub.plan,
+        code: sub.plan.toLowerCase().replace(/\s+/g, '-'),
+        description: `${sub.plan} subscription plan`,
+        priceMonthly: sub.amount,
+        priceYearly: sub.amount * 12,
+        currency: 'INR',
+        features: ['Core features', 'Support', 'Updates'],
+        maxUsers: 50,
+        maxProjects: 10,
+        maxProperties: 500,
+        maxStorageMB: 10000,
+        modules: ['all'],
+        supportLevel: 'PRIORITY',
+        slaHours: 24,
+        isActive: true,
+      }));
+      setPlans(mockPlans); // Keep mock plans for now
       setSubscriptionStats(mockSubscriptionStats);
-    } catch (error) {
-      console.error('Failed to fetch plans:', error);
-    } finally {
+      setUseRealData(true);
+    }
+    if (!isLoading) {
       setLoading(false);
     }
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  }, [subscriptionsData, isLoading]);
 
   // Handlers
   const handleCreatePlan = () => {

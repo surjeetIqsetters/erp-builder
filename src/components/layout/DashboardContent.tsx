@@ -613,11 +613,11 @@ export function DashboardContent({
   };
 
   return (
-    <ScrollArea className="flex-1 p-6 scrollbar-thin">
-      <div className="max-w-7xl mx-auto space-y-6 pb-8 animate-fadeIn">
+    <div className="p-6 animate-fadeIn gpu-accelerated">
+      <div className="max-w-7xl mx-auto space-y-6 pb-8">
         {renderContent()}
       </div>
-    </ScrollArea>
+    </div>
   );
 }
 

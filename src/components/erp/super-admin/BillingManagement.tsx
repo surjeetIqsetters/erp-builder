@@ -70,6 +70,8 @@ import {
   ArrowUpRight,
   ArrowDownRight,
 } from 'lucide-react';
+import { useBillingInvoices, useBillingPayments } from '@/hooks/use-erp-api';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // Types
 interface Invoice {
@@ -354,10 +356,10 @@ const mockBillingStats: BillingStats = {
 };
 
 export function BillingManagement() {
-  const [loading, setLoading] = useState(true);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [billingStats, setBillingStats] = useState<BillingStats | null>(null);
+  const [useRealData, setUseRealData] = useState(false);
 
   // Filters
   const [invoiceSearch, setInvoiceSearch] = useState('');
@@ -375,23 +377,77 @@ export function BillingManagement() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      // In production, fetch from API
-      setInvoices(mockInvoices);
-      setPayments(mockPayments);
-      setBillingStats(mockBillingStats);
-    } catch (error) {
-      console.error('Failed to fetch billing data:', error);
-    } finally {
-      setLoading(false);
+  // Fetch data from API
+  const { data: invoicesData, isLoading: invoicesLoading } = useBillingInvoices({
+    status: invoiceStatusFilter !== 'all' ? invoiceStatusFilter : undefined,
+    limit: 50
+  });
+  const { data: paymentsData, isLoading: paymentsLoading } = useBillingPayments({
+    status: paymentStatusFilter !== 'all' ? paymentStatusFilter : undefined,
+    limit: 50
+  });
+
+  // Update data when API loads
+  useEffect(() => {
+    if (invoicesData?.invoices) {
+      const mappedInvoices: Invoice[] = (invoicesData.invoices as any[]).map((i: any) => ({
+        id: i.id,
+        invoiceNumber: i.invoiceNumber || i.id,
+        tenantId: i.customerId || '',
+        tenantName: i.customerName || 'Unknown',
+        invoiceDate: i.createdAt,
+        dueDate: i.dueDate || i.createdAt,
+        periodStart: i.periodStart || i.createdAt,
+        periodEnd: i.periodEnd || i.dueDate,
+        subtotal: i.subtotal || i.totalAmount || 0,
+        taxAmount: i.taxAmount || 0,
+        discountAmount: i.discountAmount || 0,
+        totalAmount: i.totalAmount || i.amount || 0,
+        status: i.status,
+        paidAt: i.paidAt,
+        paymentReference: i.paymentReference,
+        pdfUrl: i.pdfUrl,
+        lineItems: i.lineItems || [],
+      }));
+      setInvoices(mappedInvoices);
+      setUseRealData(true);
+      // Calculate stats
+      const stats: BillingStats = {
+        totalRevenue: mappedInvoices.reduce((sum, i) => sum + i.totalAmount, 0),
+        pendingAmount: mappedInvoices.filter(i => i.status === 'PENDING').reduce((sum, i) => sum + i.totalAmount, 0),
+        overdueAmount: mappedInvoices.filter(i => i.status === 'OVERDUE').reduce((sum, i) => sum + i.totalAmount, 0),
+        collectedThisMonth: mappedInvoices.filter(i => i.status === 'PAID').reduce((sum, i) => sum + i.totalAmount, 0),
+        failedPayments: mappedInvoices.filter(i => i.status === 'FAILED').length,
+        refundedAmount: 0,
+        invoicesTotal: mappedInvoices.length,
+        invoicesPaid: mappedInvoices.filter(i => i.status === 'PAID').length,
+        invoicesPending: mappedInvoices.filter(i => i.status === 'PENDING').length,
+        invoicesOverdue: mappedInvoices.filter(i => i.status === 'OVERDUE').length,
+      };
+      setBillingStats(stats);
     }
-  }, []);
+  }, [invoicesData]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    if (paymentsData?.payments) {
+      const mappedPayments: Payment[] = (paymentsData.payments as any[]).map((p: any) => ({
+        id: p.id,
+        paymentNumber: p.receiptNumber || p.id,
+        tenantId: p.customerId || '',
+        tenantName: p.customerName || 'Unknown',
+        amount: p.amount,
+        paymentMethod: p.paymentMethod || 'BANK_TRANSFER',
+        status: p.status,
+        transactionId: p.transactionId,
+        gateway: p.gateway,
+        paidAt: p.paidAt,
+        notes: p.notes,
+      }));
+      setPayments(mappedPayments);
+    }
+  }, [paymentsData]);
+
+  const loading = invoicesLoading || paymentsLoading;
 
   // Filter invoices
   const filteredInvoices = invoices.filter((invoice) => {

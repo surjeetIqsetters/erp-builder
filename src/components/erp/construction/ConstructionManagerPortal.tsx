@@ -17,8 +17,9 @@ import {
   Building2, HardHat, Calendar, CheckCircle, AlertTriangle, Users, BarChart3, Wrench,
   Bell, Clock, TrendingUp, TrendingDown, Eye, Edit, Plus, ArrowUpRight, Settings,
   FileText, Truck, UserCheck, Award, Target, Activity, MapPin, Phone, Mail, Send,
-  ClipboardCheck, AlertCircle, WrenchIcon, Hammer, Shield, PieChart
+  ClipboardCheck, AlertCircle, WrenchIcon, Hammer, Shield, PieChart, Loader2
 } from 'lucide-react';
+import { useConstructionProjects, useConstructionMaterials, useConstructionMilestones } from '@/hooks/use-erp-api';
 
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
 
@@ -211,14 +212,43 @@ export function ConstructionManagerPortal() {
   const [selectedTeamMember, setSelectedTeamMember] = useState<typeof mockTeamMembers[0] | null>(null);
   const [scheduleInspectionOpen, setScheduleInspectionOpen] = useState(false);
   const [assignTaskOpen, setAssignTaskOpen] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: projectsData, isLoading: projectsLoading } = useConstructionProjects();
+  const { data: materialsData, isLoading: materialsLoading } = useConstructionMaterials('current');
+  const { data: milestonesData, isLoading: milestonesLoading } = useConstructionMilestones('current');
+
+  const isLoading = projectsLoading || materialsLoading || milestonesLoading;
+
+  // Use real data when available
+  const projects = useRealData && projectsData ? projectsData : mockProjects;
+  const materials = useRealData && materialsData ? materialsData : mockMaterials;
+  const milestones = useRealData && milestonesData ? milestonesData : mockMilestones;
+
+  // Enable real data when APIs have loaded
+  React.useEffect(() => {
+    if (projectsData || materialsData || milestonesData) {
+      setUseRealData(true);
+    }
+  }, [projectsData, materialsData, milestonesData]);
 
   // Calculate stats
-  const overallProgress = Math.round(mockProjects.reduce((sum, p) => sum + p.overallProgress, 0) / mockProjects.length);
-  const milestonesAchieved = mockMilestones.filter(m => m.status === 'COMPLETED').length;
+  const overallProgress = Math.round(projects.reduce((sum: number, p: { overallProgress: number }) => sum + p.overallProgress, 0) / projects.length);
+  const milestonesAchieved = milestones.filter((m: { status: string }) => m.status === 'COMPLETED').length;
   const avgQualityScore = Math.round(mockQualityChecks.filter(q => q.score).reduce((sum, q) => sum + (q.score || 0), 0) / mockQualityChecks.filter(q => q.score).length);
   const handoversDue = mockHandoversDue.length;
   const criticalAlerts = mockQualityAlerts.filter(a => a.severity === 'HIGH' && a.status === 'OPEN').length;
-  const lowMaterials = mockMaterials.filter(m => m.status === 'LOW' || m.status === 'CRITICAL').length;
+  const lowMaterials = materials.filter((m: { status: string }) => m.status === 'LOW' || m.status === 'CRITICAL').length;
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {

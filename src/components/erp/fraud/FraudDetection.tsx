@@ -20,8 +20,9 @@ import {
   AlertTriangle, Search, Plus, Filter, MoreHorizontal, Eye, Edit, Trash2,
   Phone, Mail, Shield, AlertCircle, CheckCircle, Clock, AlertOctagon,
   TrendingUp, TrendingDown, Activity, UserX, FileWarning, Ban, Flag,
-  DollarSign, Calendar, User, ChevronDown, ArrowUpDown, XCircle
+  DollarSign, Calendar, User, ChevronDown, ArrowUpDown, XCircle, Loader2
 } from 'lucide-react';
+import { useFraudAlerts } from '@/hooks/use-erp-api';
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -79,9 +80,56 @@ export default function FraudDetection() {
   const [selectedAlert, setSelectedAlert] = useState<typeof mockFraudAlerts[0] | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [investigateOpen, setInvestigateOpen] = useState(false);
+  const [alerts, setAlerts] = useState(mockFraudAlerts);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: fraudData, isLoading } = useFraudAlerts({
+    severity: severityFilter !== 'all' ? severityFilter : undefined,
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    limit: 50
+  });
+
+  // Update data when API loads
+  React.useEffect(() => {
+    if (fraudData?.alerts) {
+      const mappedAlerts = fraudData.alerts.map((alert: { 
+        id: string; 
+        type: string; 
+        severity: string; 
+        description: string; 
+        status: string; 
+        createdAt: string;
+        relatedId?: string;
+        relatedType?: string;
+      }) => ({
+        id: alert.id,
+        type: alert.type,
+        severity: alert.severity,
+        customer: 'Customer',
+        booking: alert.relatedId || 'N/A',
+        amount: 0,
+        description: alert.description,
+        status: alert.status,
+        createdAt: alert.createdAt,
+        assignedTo: 'Risk Team',
+      }));
+      setAlerts(mappedAlerts);
+      setUseRealData(true);
+    }
+  }, [fraudData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   // Filter alerts
-  const filteredAlerts = mockFraudAlerts.filter(alert => {
+  const filteredAlerts = alerts.filter((alert: { customer: string; id: string; type: string; severity: string; status: string }) => {
     const matchesSearch = alert.customer.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           alert.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           alert.type.toLowerCase().includes(searchQuery.toLowerCase());

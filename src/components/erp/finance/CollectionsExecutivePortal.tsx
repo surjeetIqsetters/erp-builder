@@ -18,8 +18,9 @@ import {
   DollarSign, TrendingUp, AlertTriangle, CheckCircle, Clock, Phone, Mail,
   Users, ArrowUpRight, Bell, PhoneCall, Calendar, FileText, IndianRupee,
   RefreshCw, UserCheck, MessageSquare, Send, Eye, Edit, Plus, Timer,
-  AlertCircle, Handshake, FileWarning, Building2, XCircle, Ban
+  AlertCircle, Handshake, FileWarning, Building2, XCircle, Ban, Loader2
 } from 'lucide-react';
+import { useOverdueAccounts, useCollectionSummary } from '@/hooks/use-erp-api';
 
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
 
@@ -124,16 +125,43 @@ export function CollectionsExecutivePortal() {
   const [selectedAccount, setSelectedAccount] = useState<typeof mockOverdueAccounts[0] | null>(null);
   const [selectedCall, setSelectedCall] = useState<typeof mockCallHistory[0] | null>(null);
   const [callDetailOpen, setCallDetailOpen] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: overdueData, isLoading: overdueLoading } = useOverdueAccounts({ limit: 50 });
+  const { data: collectionData, isLoading: collectionLoading } = useCollectionSummary({ period: 'today' });
+
+  const isLoading = overdueLoading || collectionLoading;
+
+  // Enable real data when APIs have loaded
+  React.useEffect(() => {
+    if (overdueData || collectionData) {
+      setUseRealData(true);
+    }
+  }, [overdueData, collectionData]);
 
   // Stats
   const todayCollectionRate = (mockCollectionsExecutive.todayCollected / mockCollectionsExecutive.todayTarget) * 100;
   const monthCollectionRate = (mockCollectionsExecutive.monthCollected / mockCollectionsExecutive.monthTarget) * 100;
-  const totalOverdue = mockOverdueAccounts.reduce((sum, acc) => sum + acc.outstanding, 0);
-  const criticalAccounts = mockOverdueAccounts.filter(a => a.status === 'CRITICAL').length;
+  const totalOverdue = useRealData && overdueData?.accounts 
+    ? overdueData.accounts.reduce((sum: number, acc: { amount: number }) => sum + acc.amount, 0)
+    : mockOverdueAccounts.reduce((sum, acc) => sum + acc.outstanding, 0);
+  const criticalAccounts = useRealData && overdueData?.accounts
+    ? overdueData.accounts.filter((a: { daysOverdue: number }) => a.daysOverdue > 45).length
+    : mockOverdueAccounts.filter(a => a.status === 'CRITICAL').length;
   const todayFollowUps = mockFollowUps.filter(f => f.status === 'PENDING').length;
   const promisesKept = mockPromises.filter(p => p.status === 'KEPT').length;
   const totalPromises = mockPromises.length;
   const resolvedToday = 2;
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {

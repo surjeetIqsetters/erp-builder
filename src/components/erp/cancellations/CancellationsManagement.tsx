@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useCancellations, type Cancellation } from '@/hooks/use-erp-api';
 import {
   XCircle, Search, Plus, Filter, MoreHorizontal, Eye, Edit, Trash2,
   Phone, Mail, AlertTriangle, CheckCircle, Clock, Ban, FileText,
@@ -71,15 +73,75 @@ const reasonBreakdown = [
   { reason: 'Others', count: 5, percentage: 11 },
 ];
 
+// Unified cancellation type
+interface UnifiedCancellation {
+  id: string;
+  bookingId: string;
+  customer: string;
+  unit: string;
+  amount: number;
+  reason: string;
+  status: string;
+  requestDate: string;
+  refundAmount: number;
+  refundStatus: string;
+  assignedTo: string;
+}
+
 export default function CancellationsManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [selectedCancellation, setSelectedCancellation] = useState<typeof mockCancellations[0] | null>(null);
+  const [selectedCancellation, setSelectedCancellation] = useState<UnifiedCancellation | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [processOpen, setProcessOpen] = useState(false);
+  const [cancellations, setCancellations] = useState<UnifiedCancellation[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: cancellationsData, isLoading } = useCancellations({
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    limit: 50
+  });
+
+  // Update data when API loads
+  useEffect(() => {
+    if (cancellationsData?.cancellations) {
+      const mapped: UnifiedCancellation[] = cancellationsData.cancellations.map((c: any) => ({
+        id: c.id,
+        bookingId: c.bookingNumber || c.bookingId,
+        customer: c.customerName || 'Unknown',
+        unit: c.propertyId || '-',
+        amount: c.refundAmount || 0,
+        reason: c.reason || 'Not specified',
+        status: c.status,
+        requestDate: c.requestedAt,
+        refundAmount: c.refundAmount || 0,
+        refundStatus: c.refundStatus || 'PENDING',
+        assignedTo: '-',
+      }));
+      setCancellations(mapped);
+      setUseRealData(true);
+    }
+  }, [cancellationsData]);
+
+  // Map mock data to unified type
+  const mockUnified: UnifiedCancellation[] = mockCancellations.map(c => ({
+    id: c.id,
+    bookingId: c.bookingId,
+    customer: c.customer,
+    unit: c.unit,
+    amount: c.amount,
+    reason: c.reason,
+    status: c.status,
+    requestDate: c.requestDate,
+    refundAmount: c.refundAmount,
+    refundStatus: c.refundStatus,
+    assignedTo: c.assignedTo,
+  }));
 
   // Filter cancellations
-  const filteredCancellations = mockCancellations.filter(cancellation => {
+  const sourceData = useRealData ? cancellations : mockUnified;
+  const filteredCancellations = sourceData.filter(cancellation => {
     const matchesSearch = cancellation.customer.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           cancellation.bookingId.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           cancellation.id.toLowerCase().includes(searchQuery.toLowerCase());
@@ -107,6 +169,20 @@ export default function CancellationsManagement() {
       default: return 'status-pending';
     }
   };
+
+  // Loading skeleton
+  if (isLoading && !useRealData) {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[...Array(4)].map((_, i) => (
+            <Skeleton key={i} className="h-24 w-full" />
+          ))}
+        </div>
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

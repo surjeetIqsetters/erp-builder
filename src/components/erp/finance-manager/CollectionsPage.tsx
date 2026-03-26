@@ -16,9 +16,10 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { 
   IndianRupee, Plus, Search, Filter, Eye, Send, Download, AlertTriangle,
   Clock, CheckCircle, Phone, Mail, FileText, TrendingUp, TrendingDown,
-  Calendar, Bell, MessageSquare, CreditCard, Banknote, Wallet
+  Calendar, Bell, MessageSquare, CreditCard, Banknote, Wallet, Loader2
 } from 'lucide-react';
 import { format, differenceInDays } from 'date-fns';
+import { useOverdueAccounts, useCollectionSummary } from '@/hooks/use-erp-api';
 
 // Types
 interface Collection {
@@ -139,6 +140,7 @@ export default function CollectionsPage() {
   const [isRecordPaymentOpen, setIsRecordPaymentOpen] = useState(false);
   const [selectedCollection, setSelectedCollection] = useState<Collection | null>(null);
   const [isReminderOpen, setIsReminderOpen] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
 
   const [paymentData, setPaymentData] = useState({
     amount: '',
@@ -146,6 +148,48 @@ export default function CollectionsPage() {
     reference: '',
     notes: '',
   });
+
+  // Fetch real data from APIs
+  const { data: overdueData, isLoading: overdueLoading } = useOverdueAccounts({ limit: 50 });
+  const { data: collectionData, isLoading: collectionLoading } = useCollectionSummary({ period: 'month' });
+
+  const isLoading = overdueLoading || collectionLoading;
+
+  // Update collections when API data loads
+  useEffect(() => {
+    if (overdueData?.accounts) {
+      const apiCollections: Collection[] = overdueData.accounts.map((acc: { id: string; customerName: string; phone?: string; email?: string; amount: number; daysOverdue?: number; dueDate?: string; paymentType?: string; bookingId?: string }) => ({
+        id: acc.id,
+        bookingId: acc.bookingId || acc.id,
+        bookingNumber: `BK-${acc.id}`,
+        customerId: acc.id,
+        customerName: acc.customerName,
+        customerPhone: acc.phone || '',
+        customerEmail: acc.email || '',
+        projectName: 'Unknown',
+        unitNumber: 'N/A',
+        paymentType: acc.paymentType || 'INSTALLMENT',
+        dueAmount: acc.amount,
+        paidAmount: 0,
+        outstandingAmount: acc.amount,
+        dueDate: acc.dueDate ? new Date(acc.dueDate) : new Date(Date.now() - (acc.daysOverdue || 0) * 24 * 60 * 60 * 1000),
+        status: (acc.daysOverdue || 0) > 0 ? 'OVERDUE' : 'PENDING',
+        daysOverdue: acc.daysOverdue,
+        reminderCount: 0,
+      }));
+      setCollections(apiCollections);
+      setUseRealData(true);
+    }
+  }, [overdueData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   // Filter collections
   const filteredCollections = collections.filter(collection => {

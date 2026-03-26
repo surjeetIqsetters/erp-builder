@@ -49,6 +49,8 @@ import {
   Activity
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useMarketingCampaigns } from '@/hooks/use-erp-api';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // ============================================
 // TYPES
@@ -158,11 +160,41 @@ export function CommunicationManagement() {
   const [activeTab, setActiveTab] = useState('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [stats] = useState<CommunicationStats>(mockStats);
+  const [stats, setStats] = useState<CommunicationStats>(mockStats);
   const [emailTemplates] = useState<EmailTemplate[]>(mockEmailTemplates);
   const [smsTemplates] = useState<SMSTemplate[]>(mockSMSTemplates);
-  const [campaigns] = useState<EmailCampaign[]>(mockEmailCampaigns);
+  const [localCampaigns, setLocalCampaigns] = useState<EmailCampaign[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
   const { toast } = useToast();
+
+  // Fetch campaigns from API
+  const { data: campaignsData, isLoading } = useMarketingCampaigns({
+    type: activeTab === 'campaigns' ? 'EMAIL' : undefined,
+    limit: 50,
+  });
+
+  // Update campaigns when API loads
+  useEffect(() => {
+    if (campaignsData?.campaigns) {
+      const mappedCampaigns: EmailCampaign[] = campaignsData.campaigns.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        subject: c.subject,
+        status: c.status,
+        totalRecipients: c.totalRecipients || 0,
+        sentCount: c.sentCount || 0,
+        deliveredCount: c.deliveredCount || 0,
+        openedCount: c.openCount || 0,
+        clickedCount: c.clickCount || 0,
+        sentAt: c.sentAt,
+      }));
+      setLocalCampaigns(mappedCampaigns);
+      setUseRealData(true);
+    }
+  }, [campaignsData]);
+
+  // Use real data or fallback to mock
+  const campaigns = useRealData ? localCampaigns : mockEmailCampaigns;
 
   // ============================================
   // COMPUTED VALUES

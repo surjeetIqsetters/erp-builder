@@ -63,6 +63,7 @@ import {
   ChartContainer,
   type ChartConfig,
 } from '@/components/ui/chart';
+import { useDashboardStats, useSalesReport } from '@/hooks/use-erp-api';
 import {
   Users,
   UserPlus,
@@ -78,6 +79,7 @@ import {
   Mail,
   Globe2,
   Building2,
+  Loader2,
   Share2,
   MessageSquare,
   Calendar,
@@ -939,13 +941,32 @@ function LeadTrendChart({ data }: { data: LeadTrend[] }) {
 export default function LeadAnalytics() {
   const [timeRange, setTimeRange] = useState('quarter');
   const [regionFilter, setRegionFilter] = useState('all');
-  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    setIsRefreshing(false);
+  // Fetch real data from APIs
+  const { data: dashboardStats, isLoading: statsLoading, refetch: refetchStats } = useDashboardStats();
+  const { data: salesData, isLoading: salesLoading, refetch: refetchSales } = useSalesReport();
+
+  const isLoading = statsLoading || salesLoading;
+
+  const handleRefresh = () => {
+    refetchStats();
+    refetchSales();
   };
+
+  // Use real data from dashboard stats when available
+  const leadStats = useMemo(() => {
+    if (dashboardStats?.leads) {
+      return {
+        totalLeads: dashboardStats.leads.total,
+        newLeads: dashboardStats.leads.new,
+        hotLeads: dashboardStats.leads.hot,
+        conversionRate: dashboardStats.bookings?.total 
+          ? ((dashboardStats.bookings.total / dashboardStats.leads.total) * 100).toFixed(1) + '%'
+          : '0%',
+      };
+    }
+    return null;
+  }, [dashboardStats]);
 
   return (
     <div className="space-y-6">
@@ -990,8 +1011,8 @@ export default function LeadAnalytics() {
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="outline" size="icon" onClick={handleRefresh} disabled={isRefreshing}>
-                  <RefreshCw className={cn("h-4 w-4", isRefreshing && "animate-spin")} />
+                <Button variant="outline" size="icon" onClick={handleRefresh} disabled={isLoading}>
+                  <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Refresh Data</TooltipContent>

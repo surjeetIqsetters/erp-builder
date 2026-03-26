@@ -10,11 +10,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
 import { 
   User, Mail, Phone, MapPin, Building, Calendar, Edit, Save,
-  Upload, FileText, Download, Eye, Trash2
+  Upload, FileText, Download, Eye, Trash2, Loader2
 } from 'lucide-react';
 import { format } from 'date-fns';
+import { useDataFetch, useMutation, type Document } from '@/hooks/use-erp-api';
 
 // Types
 interface Profile {
@@ -26,7 +28,7 @@ interface Profile {
   salutation: string;
   firstName: string;
   lastName: string;
-  dateOfBirth?: Date;
+  dateOfBirth?: string;
   gender: string;
   panNumber: string;
   aadhaarNumber: string;
@@ -42,49 +44,18 @@ interface Profile {
   communicationPincode: string;
 }
 
-interface Document {
-  id: string;
-  name: string;
-  type: string;
-  status: 'VERIFIED' | 'PENDING' | 'REJECTED';
-  uploadedAt: Date;
-}
-
-// Mock data
-const mockProfile: Profile = {
-  id: 'U001',
-  name: 'Rajesh Kumar',
-  email: 'rajesh.kumar@email.com',
-  phone: '+91-98765-43210',
-  salutation: 'Mr.',
-  firstName: 'Rajesh',
-  lastName: 'Kumar',
-  dateOfBirth: new Date('1985-05-15'),
-  gender: 'Male',
-  panNumber: 'ABCDE1234F',
-  aadhaarNumber: '1234-5678-9012',
-  occupation: 'Software Engineer',
-  companyName: 'Tech Corp India',
-  permanentAddress: '123, MG Road',
-  permanentCity: 'Bangalore',
-  permanentState: 'Karnataka',
-  permanentPincode: '560001',
-  communicationAddress: '123, MG Road',
-  communicationCity: 'Bangalore',
-  communicationState: 'Karnataka',
-  communicationPincode: '560001',
-};
-
-const mockDocuments: Document[] = [
-  { id: '1', name: 'PAN Card', type: 'PDF', status: 'VERIFIED', uploadedAt: new Date('2024-01-01') },
-  { id: '2', name: 'Aadhaar Card', type: 'PDF', status: 'VERIFIED', uploadedAt: new Date('2024-01-01') },
-  { id: '3', name: 'Passport Photo', type: 'JPG', status: 'VERIFIED', uploadedAt: new Date('2024-01-01') },
-  { id: '4', name: 'Address Proof', type: 'PDF', status: 'PENDING', uploadedAt: new Date('2024-03-01') },
-];
-
 export default function MyProfilePage() {
-  const [profile] = useState<Profile>(mockProfile);
-  const [documents] = useState<Document[]>(mockDocuments);
+  const { data: profileData, isLoading: profileLoading } = useDataFetch<Profile>({
+    endpoint: '/customers/profile',
+  });
+  
+  const { data: documentsData, isLoading: documentsLoading } = useDataFetch<Document[]>({
+    endpoint: '/customers/documents',
+  });
+
+  const profile = profileData || {} as Profile;
+  const documents = documentsData || [];
+  
   const [isEditing, setIsEditing] = useState(false);
   const [activeTab, setActiveTab] = useState('personal');
 
@@ -96,6 +67,26 @@ export default function MyProfilePage() {
       default: return 'bg-gray-100 text-gray-800';
     }
   };
+
+  if (profileLoading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Card>
+          <CardContent className="p-6">
+            <div className="flex gap-6">
+              <Skeleton className="h-24 w-24 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-6 w-48" />
+                <Skeleton className="h-4 w-64" />
+                <Skeleton className="h-4 w-48" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -323,7 +314,7 @@ export default function MyProfilePage() {
                       </td>
                       <td className="p-4 text-muted-foreground">{doc.type}</td>
                       <td className="p-4 text-muted-foreground">
-                        {format(doc.uploadedAt, 'dd MMM yyyy')}
+                        {doc.createdAt ? format(new Date(doc.createdAt), 'dd MMM yyyy') : 'N/A'}
                       </td>
                       <td className="p-4">
                         <Badge className={getStatusColor(doc.status)}>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useNotifications, useMarkNotificationRead, type Notification } from '@/hooks/use-erp-api';
 import {
   Bell, Search, Plus, Filter, MoreHorizontal, Eye, Edit, Trash2,
   Phone, Mail, AlertTriangle, CheckCircle, Clock, MessageSquare, Send,
@@ -25,6 +27,18 @@ import {
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
+
+// Unified notification type for component use
+interface UnifiedNotification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  priority: string;
+  isRead: boolean;
+  createdAt: string;
+  action: string;
+}
 
 // Format date
 const formatDate = (date: string) => {
@@ -71,16 +85,59 @@ export default function NotificationCenter() {
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [selectedNotification, setSelectedNotification] = useState<typeof mockNotifications[0] | null>(null);
+  const [selectedNotification, setSelectedNotification] = useState<UnifiedNotification | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notifications, setNotifications] = useState<UnifiedNotification[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: notificationsData, isLoading } = useNotifications({
+    limit: 50,
+    unreadOnly: statusFilter === 'UNREAD' ? true : undefined,
+  });
+
+  const { mutate: markAsRead } = useMarkNotificationRead();
+
+  // Update data when API loads - map to UnifiedNotification
+  useEffect(() => {
+    if (notificationsData?.notifications) {
+      const unified: UnifiedNotification[] = notificationsData.notifications.map(n => ({
+        id: n.id,
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        priority: n.priority || 'MEDIUM',
+        isRead: n.isRead,
+        createdAt: n.createdAt,
+        action: n.action || n.actionUrl || 'View',
+      }));
+      setNotifications(unified);
+      setUseRealData(true);
+    }
+  }, [notificationsData]);
+
+  // Map mock data to UnifiedNotification
+  const mockUnified: UnifiedNotification[] = mockNotifications.map(n => ({
+    id: n.id,
+    type: n.type,
+    title: n.title,
+    message: n.message,
+    priority: n.priority,
+    isRead: n.status === 'READ',
+    createdAt: n.createdAt,
+    action: n.action,
+  }));
 
   // Filter notifications
-  const filteredNotifications = mockNotifications.filter(notification => {
+  const sourceNotifications = useRealData ? notifications : mockUnified;
+  const filteredNotifications = sourceNotifications.filter(notification => {
     const matchesSearch = notification.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           notification.message.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesType = typeFilter === 'all' || notification.type === typeFilter;
-    const matchesStatus = statusFilter === 'all' || notification.status === statusFilter;
+    const matchesStatus = statusFilter === 'all' || 
+                          (statusFilter === 'READ' && notification.isRead) ||
+                          (statusFilter === 'UNREAD' && !notification.isRead);
     return matchesSearch && matchesType && matchesStatus;
   });
 
@@ -218,13 +275,14 @@ export default function NotificationCenter() {
                 <div className="divide-y divide-gray-100 dark:divide-gray-800">
                   {filteredNotifications.map((notification) => {
                     const TypeIcon = getTypeIcon(notification.type);
+                    const isUnread = !notification.isRead;
                     return (
                       <div 
                         key={notification.id}
                         className={cn(
                           "p-4 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer border-l-4",
-                          getPriorityColor(notification.priority),
-                          notification.status === 'UNREAD' && "bg-blue-50/50 dark:bg-blue-900/10"
+                          getPriorityColor(notification.type === 'PAYMENT' ? 'HIGH' : 'MEDIUM'),
+                          isUnread && "bg-blue-50/50 dark:bg-blue-900/10"
                         )}
                         onClick={() => { setSelectedNotification(notification); setDetailOpen(true); }}
                       >
@@ -236,13 +294,13 @@ export default function NotificationCenter() {
                             <div className="flex items-center gap-2">
                               <h4 className={cn(
                                 "font-medium",
-                                notification.status === 'UNREAD' 
+                                !notification.isRead
                                   ? "text-gray-900 dark:text-white" 
                                   : "text-gray-600 dark:text-gray-400"
                               )}>
                                 {notification.title}
                               </h4>
-                              {notification.status === 'UNREAD' && (
+                              {!notification.isRead && (
                                 <span className="w-2 h-2 rounded-full bg-blue-500" />
                               )}
                             </div>
@@ -356,7 +414,7 @@ export default function NotificationCenter() {
                 )}>
                   {selectedNotification.priority} Priority
                 </Badge>
-                {selectedNotification.status === 'UNREAD' && (
+                {!selectedNotification.isRead && (
                   <Badge className="bg-blue-100 text-blue-700">New</Badge>
                 )}
               </div>

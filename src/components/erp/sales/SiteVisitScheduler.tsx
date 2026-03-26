@@ -1,8 +1,7 @@
-
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -11,26 +10,22 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Calendar } from '@/components/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
-import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { 
   CalendarDays, Plus, Clock, CheckCircle, XCircle, AlertTriangle, Car, User, Building,
-  ChevronLeft, ChevronRight, MapPin, Phone, Mail, MessageSquare, Send, Ban,
-  Eye, Edit, MoreVertical, Filter, Search, ArrowRight, Star, TrendingUp,
-  CalendarClock, Users, BarChart3, FileText, CheckSquare, X, ChevronUp, ChevronDown,
-  RefreshCw, Bell, BellOff, Loader2
+  ChevronLeft, ChevronRight, Phone, Mail, MessageSquare, Ban,
+  ChevronDown, ArrowRight, Star, TrendingUp,
+  BarChart3, Loader2
 } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, isToday, isTomorrow, 
-  addDays, subDays, startOfWeek, endOfWeek, isThisWeek, isPast, parseISO, isValid } from 'date-fns';
+  addDays, subDays, startOfWeek, endOfWeek, isThisWeek, isPast, parseISO } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 
@@ -58,7 +53,7 @@ interface SiteVisit {
     name: string;
     location: string;
     city: string;
-  };
+  } | null;  // Made optional since relation may not exist
   scheduledDate: Date | string;
   actualDate?: Date | string | null;
   status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW' | 'RESCHEDULED';
@@ -82,12 +77,6 @@ interface SiteVisit {
   notes?: string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
-  // Extended feedback fields
-  interestedUnits?: string | null;
-  budgetConfirmed?: boolean | null;
-  objections?: string | null;
-  nextAction?: string | null;
-  followUpDate?: Date | string | null;
 }
 
 interface Lead {
@@ -157,7 +146,7 @@ const STATUS_CONFIG = {
     label: 'Rescheduled', 
     color: 'bg-yellow-100 text-yellow-800 border-yellow-200',
     dotColor: 'bg-yellow-500',
-    icon: RefreshCw 
+    icon: Clock 
   },
 } as const;
 
@@ -172,7 +161,6 @@ const INTEREST_LEVEL_CONFIG = {
 // ============================================
 
 export function SiteVisitScheduler() {
-  // State
   const [visits, setVisits] = useState<SiteVisit[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -188,7 +176,6 @@ export function SiteVisitScheduler() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  // Fetch data
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
@@ -209,7 +196,6 @@ export function SiteVisitScheduler() {
       setProjects(Array.isArray(projectsData) ? projectsData : projectsData.data || []);
       setSalesPersons(Array.isArray(usersData) ? usersData : usersData.users || []);
 
-      // Calculate statistics
       calculateStatistics(Array.isArray(visitsData.data) ? visitsData.data : Array.isArray(visitsData) ? visitsData : []);
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -223,7 +209,6 @@ export function SiteVisitScheduler() {
     fetchData();
   }, [fetchData]);
 
-  // Calculate statistics
   const calculateStatistics = (visitData: SiteVisit[]) => {
     const total = visitData.length;
     const completed = visitData.filter(v => v.status === 'COMPLETED').length;
@@ -231,16 +216,13 @@ export function SiteVisitScheduler() {
     const noShow = visitData.filter(v => v.status === 'NO_SHOW').length;
     const scheduled = visitData.filter(v => v.status === 'SCHEDULED').length;
 
-    // Calculate conversion rate (completed visits that led to interest)
     const interestedVisits = visitData.filter(v => v.status === 'COMPLETED' && v.interested === true).length;
     const conversionRate = completed > 0 ? (interestedVisits / completed) * 100 : 0;
 
-    // Interest level distribution
     const highInterest = visitData.filter(v => v.interestLevel === 'HIGH').length;
     const mediumInterest = visitData.filter(v => v.interestLevel === 'MEDIUM').length;
     const lowInterest = visitData.filter(v => v.interestLevel === 'LOW').length;
 
-    // Visits by sales person
     const salesPersonVisits: Record<string, { name: string; count: number }> = {};
     visitData.forEach(v => {
       if (v.salesPerson?.id) {
@@ -263,7 +245,6 @@ export function SiteVisitScheduler() {
     });
   };
 
-  // Filter visits
   const filteredVisits = useMemo(() => {
     return visits.filter(visit => {
       const matchesSearch = !searchTerm || 
@@ -275,61 +256,70 @@ export function SiteVisitScheduler() {
     });
   }, [visits, searchTerm, statusFilter]);
 
-  // Get visits for selected date
   const selectedDateVisits = useMemo(() => {
     if (!selectedDate) return [];
     return filteredVisits.filter(visit => {
-      const visitDate = new Date(visit.scheduledDate);
+      const visitDate = parseISO(visit.scheduledDate as string);
       return isSameDay(visitDate, selectedDate);
     });
   }, [filteredVisits, selectedDate]);
 
-  // Categorized visits
   const categorizedVisits = useMemo(() => {
-    const today = new Date();
-    const todayVisits = filteredVisits.filter(v => isToday(new Date(v.scheduledDate)) && v.status === 'SCHEDULED');
-    const tomorrowVisits = filteredVisits.filter(v => isTomorrow(new Date(v.scheduledDate)) && v.status === 'SCHEDULED');
-    const thisWeekVisits = filteredVisits.filter(v => 
-      isThisWeek(new Date(v.scheduledDate), { weekStartsOn: 1 }) && 
-      !isToday(new Date(v.scheduledDate)) && 
-      !isTomorrow(new Date(v.scheduledDate)) &&
-      v.status === 'SCHEDULED'
-    );
-    const overdueVisits = filteredVisits.filter(v => 
-      isPast(new Date(v.scheduledDate)) && 
-      !isToday(new Date(v.scheduledDate)) &&
-      v.status === 'SCHEDULED'
-    );
+    const todayVisits = filteredVisits.filter(v => {
+      const date = parseISO(v.scheduledDate as string);
+      return isToday(date) && v.status === 'SCHEDULED';
+    });
+    const tomorrowVisits = filteredVisits.filter(v => {
+      const date = parseISO(v.scheduledDate as string);
+      return isTomorrow(date) && v.status === 'SCHEDULED';
+    });
+    const thisWeekVisits = filteredVisits.filter(v => {
+      const date = parseISO(v.scheduledDate as string);
+      return isThisWeek(date, { weekStartsOn: 1 }) && 
+        !isToday(date) && 
+        !isTomorrow(date) &&
+        v.status === 'SCHEDULED';
+    });
+    const overdueVisits = filteredVisits.filter(v => {
+      const date = parseISO(v.scheduledDate as string);
+      return isPast(date) && 
+        !isToday(date) &&
+        v.status === 'SCHEDULED';
+    });
 
     return { todayVisits, tomorrowVisits, thisWeekVisits, overdueVisits };
   }, [filteredVisits]);
 
-  // Get calendar days with visits
   const getVisitsForDay = useCallback((date: Date) => {
     return filteredVisits.filter(visit => {
-      const visitDate = new Date(visit.scheduledDate);
+      const visitDate = parseISO(visit.scheduledDate as string);
       return isSameDay(visitDate, date);
     });
   }, [filteredVisits]);
 
-  // Navigate month
   const navigateMonth = (direction: 'prev' | 'next') => {
     setCurrentMonth(prev => direction === 'prev' ? subDays(startOfMonth(prev), 1) : addDays(endOfMonth(prev), 1));
   };
 
-  // Handle visit selection
   const handleVisitSelect = (visit: SiteVisit) => {
     setSelectedVisit(visit);
     setIsDetailSheetOpen(true);
   };
 
-  // Handle status update
-  const handleStatusUpdate = async (visitId: string, action: string, data?: Record<string, unknown>) => {
+  const handleStatusUpdate = async (visitId: string, action: 'noShow' | 'cancel') => {
     try {
+      const body: any = {};
+      if (action === 'noShow') {
+        body.status = 'NO_SHOW';
+        body.actualDate = new Date().toISOString();
+      } else if (action === 'cancel') {
+        body.status = 'CANCELLED';
+      }
+
       const response = await fetch(`/api/site-visits/${visitId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, data }),
+        body: JSON.stringify(body),
       });
 
       if (!response.ok) throw new Error('Failed to update visit');
@@ -343,7 +333,6 @@ export function SiteVisitScheduler() {
     }
   };
 
-  // Calendar rendering
   const renderCalendar = () => {
     const monthStart = startOfMonth(currentMonth);
     const monthEnd = endOfMonth(currentMonth);
@@ -353,7 +342,6 @@ export function SiteVisitScheduler() {
 
     return (
       <div className="space-y-4">
-        {/* Month Navigation */}
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-semibold">{format(currentMonth, 'MMMM yyyy')}</h3>
           <div className="flex gap-1">
@@ -366,16 +354,13 @@ export function SiteVisitScheduler() {
           </div>
         </div>
 
-        {/* Calendar Grid */}
         <div className="grid grid-cols-7 gap-1">
-          {/* Weekday headers */}
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => (
             <div key={day} className="text-center text-sm font-medium text-muted-foreground py-2">
               {day}
             </div>
           ))}
           
-          {/* Calendar days */}
           {days.map((day, idx) => {
             const dayVisits = getVisitsForDay(day);
             const isCurrentMonth = day >= monthStart && day <= monthEnd;
@@ -402,7 +387,6 @@ export function SiteVisitScheduler() {
                   {format(day, 'd')}
                 </span>
                 
-                {/* Visit indicators */}
                 {dayVisits.length > 0 && (
                   <div className="mt-1 space-y-0.5">
                     {dayVisits.slice(0, 3).map((visit, i) => (
@@ -427,7 +411,6 @@ export function SiteVisitScheduler() {
     );
   };
 
-  // Render visit list
   const renderVisitList = (visitList: SiteVisit[], title: string, highlight: boolean = false) => {
     if (visitList.length === 0) return null;
 
@@ -465,14 +448,14 @@ export function SiteVisitScheduler() {
                       {STATUS_CONFIG[visit.status as keyof typeof STATUS_CONFIG]?.label}
                     </Badge>
                     <p className="text-sm font-medium mt-1">
-                      {format(new Date(visit.scheduledDate), 'h:mm a')}
+                      {format(parseISO(visit.scheduledDate as string), 'h:mm a')}
                     </p>
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <Building className="h-3 w-3" />
-                    {visit.project?.name}
+                    {visit.project?.name || 'Unknown Project'}
                   </span>
                   {visit.pickupRequired && (
                     <span className="flex items-center gap-1 text-blue-600">
@@ -491,7 +474,6 @@ export function SiteVisitScheduler() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold">Site Visit Scheduler</h1>
@@ -516,7 +498,6 @@ export function SiteVisitScheduler() {
         </Dialog>
       </div>
 
-      {/* Statistics */}
       {statistics && (
         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
           <Card>
@@ -588,9 +569,7 @@ export function SiteVisitScheduler() {
         </div>
       )}
 
-      {/* Main Content */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Calendar Section */}
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -610,7 +589,6 @@ export function SiteVisitScheduler() {
           </CardContent>
         </Card>
 
-        {/* Upcoming Visits Section */}
         <Card className="lg:col-span-1">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -659,7 +637,6 @@ export function SiteVisitScheduler() {
         </Card>
       </div>
 
-      {/* Legend */}
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-wrap items-center gap-6">
@@ -674,7 +651,6 @@ export function SiteVisitScheduler() {
         </CardContent>
       </Card>
 
-      {/* Analytics Section */}
       {statistics && statistics.visitsBySalesPerson.length > 0 && (
         <Card>
           <CardHeader>
@@ -685,7 +661,7 @@ export function SiteVisitScheduler() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {statistics.visitsBySalesPerson.slice(0, 8).map((sp, idx) => (
+              {statistics.visitsBySalesPerson.slice(0, 8).map((sp) => (
                 <Card key={sp.id}>
                   <CardContent className="p-4">
                     <div className="flex items-center gap-3">
@@ -705,7 +681,6 @@ export function SiteVisitScheduler() {
         </Card>
       )}
 
-      {/* Visit Detail Sheet */}
       <Sheet open={isDetailSheetOpen} onOpenChange={setIsDetailSheetOpen}>
         <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
           <SheetHeader>
@@ -725,7 +700,6 @@ export function SiteVisitScheduler() {
         </SheetContent>
       </Sheet>
 
-      {/* Feedback Dialog */}
       <Dialog open={isFeedbackDialogOpen} onOpenChange={setIsFeedbackDialogOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
@@ -818,7 +792,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
 
       toast.success('Site visit scheduled successfully');
       
-      // Reset form
       setFormData({
         leadId: '',
         projectId: '',
@@ -850,7 +823,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
       </DialogHeader>
       
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Lead Selection */}
         <div className="space-y-2">
           <Label>Lead *</Label>
           <Popover open={leadSearchOpen} onOpenChange={setLeadSearchOpen}>
@@ -905,7 +877,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
           </Popover>
         </div>
 
-        {/* Project Selection */}
         <div className="space-y-2">
           <Label htmlFor="projectId">Project *</Label>
           <Select
@@ -929,7 +900,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
           </Select>
         </div>
 
-        {/* Date and Time */}
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label htmlFor="scheduledDate">Date *</Label>
@@ -952,7 +922,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
           </div>
         </div>
 
-        {/* Duration */}
         <div className="space-y-2">
           <Label htmlFor="duration">Estimated Duration (minutes)</Label>
           <Select
@@ -970,7 +939,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
           </Select>
         </div>
 
-        {/* Pickup Section */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <Label htmlFor="pickupRequired">Pickup Required</Label>
@@ -993,7 +961,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
           )}
         </div>
 
-        {/* Sales Person */}
         <div className="space-y-2">
           <Label htmlFor="salesPersonId">Assigned Sales Person</Label>
           <Select
@@ -1004,7 +971,7 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
               <SelectValue placeholder="Auto-assign or select manually" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="Auto-assign">Auto-assign</SelectItem>
+              <SelectItem value="">Auto-assign</SelectItem>
               {salesPersons.map(sp => (
                 <SelectItem key={sp.id} value={sp.id}>
                   <div className="flex items-center gap-2">
@@ -1017,7 +984,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
           </Select>
         </div>
 
-        {/* Notes */}
         <div className="space-y-2">
           <Label htmlFor="notes">Notes / Special Instructions</Label>
           <Textarea
@@ -1029,7 +995,6 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
           />
         </div>
 
-        {/* Notifications */}
         <div className="space-y-4">
           <Label>Send Confirmation</Label>
           <div className="flex flex-wrap gap-4">
@@ -1076,7 +1041,7 @@ function ScheduleVisitDialog({ leads, projects, salesPersons, onSuccess }: Sched
 
 interface VisitDetailPanelProps {
   visit: SiteVisit;
-  onStatusUpdate: (visitId: string, action: string, data?: Record<string, unknown>) => void;
+  onStatusUpdate: (visitId: string, action: 'noShow' | 'cancel') => void;
   onOpenFeedback: () => void;
 }
 
@@ -1085,7 +1050,6 @@ function VisitDetailPanel({ visit, onStatusUpdate, onOpenFeedback }: VisitDetail
   
   return (
     <div className="space-y-6 mt-6">
-      {/* Lead Info */}
       <div className="flex items-center gap-4">
         <Avatar className="h-16 w-16">
           <AvatarFallback className="text-lg">
@@ -1117,20 +1081,19 @@ function VisitDetailPanel({ visit, onStatusUpdate, onOpenFeedback }: VisitDetail
 
       <Separator />
 
-      {/* Visit Details */}
       <div className="grid grid-cols-2 gap-4">
         <div>
           <p className="text-sm text-muted-foreground">Project</p>
           <p className="font-medium flex items-center gap-2">
             <Building className="h-4 w-4" />
-            {visit.project?.name}
+            {visit.project?.name || 'Unknown Project'}
           </p>
-          <p className="text-sm text-muted-foreground">{visit.project?.location}</p>
+          <p className="text-sm text-muted-foreground">{visit.project?.location || ''}</p>
         </div>
         <div>
           <p className="text-sm text-muted-foreground">Date & Time</p>
-          <p className="font-medium">{format(new Date(visit.scheduledDate), 'dd MMM yyyy')}</p>
-          <p className="text-sm text-muted-foreground">{format(new Date(visit.scheduledDate), 'h:mm a')}</p>
+          <p className="font-medium">{format(parseISO(visit.scheduledDate as string), 'dd MMM yyyy')}</p>
+          <p className="text-sm text-muted-foreground">{format(parseISO(visit.scheduledDate as string), 'h:mm a')}</p>
         </div>
         {visit.salesPerson && (
           <div>
@@ -1156,7 +1119,6 @@ function VisitDetailPanel({ visit, onStatusUpdate, onOpenFeedback }: VisitDetail
         )}
       </div>
 
-      {/* Notes */}
       {visit.notes && (
         <div>
           <p className="text-sm text-muted-foreground mb-1">Notes</p>
@@ -1164,7 +1126,6 @@ function VisitDetailPanel({ visit, onStatusUpdate, onOpenFeedback }: VisitDetail
         </div>
       )}
 
-      {/* Feedback (if completed) */}
       {visit.status === 'COMPLETED' && visit.feedback && (
         <>
           <Separator />
@@ -1198,7 +1159,6 @@ function VisitDetailPanel({ visit, onStatusUpdate, onOpenFeedback }: VisitDetail
 
       <Separator />
 
-      {/* Actions */}
       {visit.status === 'SCHEDULED' && (
         <div className="space-y-3">
           <Button className="w-full" onClick={onOpenFeedback}>
@@ -1215,7 +1175,7 @@ function VisitDetailPanel({ visit, onStatusUpdate, onOpenFeedback }: VisitDetail
             </Button>
             <Button 
               variant="destructive"
-              onClick={() => onStatusUpdate(visit.id, 'cancel', { reason: 'Cancelled by user' })}
+              onClick={() => onStatusUpdate(visit.id, 'cancel')}
             >
               <Ban className="h-4 w-4 mr-2" />
               Cancel
@@ -1224,7 +1184,6 @@ function VisitDetailPanel({ visit, onStatusUpdate, onOpenFeedback }: VisitDetail
         </div>
       )}
 
-      {/* Contact Actions */}
       <div className="flex gap-2">
         {visit.lead?.phone && (
           <Button variant="outline" className="flex-1" asChild>
@@ -1262,11 +1221,8 @@ function FeedbackForm({ visit, onSuccess, onCancel }: FeedbackFormProps) {
     interestLevel: visit.interestLevel || 'MEDIUM',
     interested: visit.interested ?? true,
     feedback: visit.feedback || '',
-    interestedUnits: visit.interestedUnits || '',
-    budgetConfirmed: visit.budgetConfirmed ?? true,
-    objections: visit.objections || '',
-    nextAction: visit.nextAction || '',
-    followUpDate: visit.followUpDate ? format(new Date(visit.followUpDate), 'yyyy-MM-dd') : '',
+    nextAction: '',
+    nextActionDate: '',
   });
   const [loading, setLoading] = useState(false);
 
@@ -1275,31 +1231,28 @@ function FeedbackForm({ visit, onSuccess, onCancel }: FeedbackFormProps) {
     setLoading(true);
 
     try {
-      const response = await fetch(`/api/site-visits/${visit.id}`, {
-        method: 'PATCH',
+      const response = await fetch(`/api/site-visits/${visit.id}/feedback`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'complete',
-          data: {
-            feedback: formData.feedback,
-            interested: formData.interested,
-            interestLevel: formData.interestLevel,
-            interestedUnits: formData.interestedUnits,
-            budgetConfirmed: formData.budgetConfirmed,
-            objections: formData.objections,
-            nextAction: formData.nextAction,
-            followUpDate: formData.followUpDate ? new Date(formData.followUpDate).toISOString() : null,
-          },
+          feedback: formData.feedback,
+          interested: formData.interested,
+          interestLevel: formData.interestLevel,
+          nextAction: formData.nextAction,
+          nextActionDate: formData.nextActionDate || null,
         }),
       });
 
-      if (!response.ok) throw new Error('Failed to submit feedback');
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to submit feedback');
+      }
 
       toast.success('Feedback submitted successfully');
       onSuccess();
     } catch (error) {
       console.error('Error submitting feedback:', error);
-      toast.error('Failed to submit feedback');
+      toast.error(error instanceof Error ? error.message : 'Failed to submit feedback');
     } finally {
       setLoading(false);
     }
@@ -1307,7 +1260,6 @@ function FeedbackForm({ visit, onSuccess, onCancel }: FeedbackFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Interest Level */}
       <div className="space-y-3">
         <Label>Interest Level</Label>
         <RadioGroup
@@ -1330,7 +1282,6 @@ function FeedbackForm({ visit, onSuccess, onCancel }: FeedbackFormProps) {
         </RadioGroup>
       </div>
 
-      {/* Overall Interest */}
       <div className="flex items-center justify-between">
         <Label htmlFor="interested">Interested in Purchase</Label>
         <Switch
@@ -1340,40 +1291,6 @@ function FeedbackForm({ visit, onSuccess, onCancel }: FeedbackFormProps) {
         />
       </div>
 
-      {/* Interested Units */}
-      <div className="space-y-2">
-        <Label htmlFor="interestedUnits">Specific Units Interested In</Label>
-        <Input
-          id="interestedUnits"
-          value={formData.interestedUnits}
-          onChange={(e) => setFormData(prev => ({ ...prev, interestedUnits: e.target.value }))}
-          placeholder="e.g., A-101, B-205 (comma separated)"
-        />
-      </div>
-
-      {/* Budget Confirmation */}
-      <div className="flex items-center justify-between">
-        <Label htmlFor="budgetConfirmed">Budget Confirmed</Label>
-        <Switch
-          id="budgetConfirmed"
-          checked={formData.budgetConfirmed}
-          onCheckedChange={(checked) => setFormData(prev => ({ ...prev, budgetConfirmed: checked }))}
-        />
-      </div>
-
-      {/* Objections */}
-      <div className="space-y-2">
-        <Label htmlFor="objections">Objections / Concerns</Label>
-        <Textarea
-          id="objections"
-          value={formData.objections}
-          onChange={(e) => setFormData(prev => ({ ...prev, objections: e.target.value }))}
-          placeholder="Any concerns or objections raised by the lead..."
-          rows={2}
-        />
-      </div>
-
-      {/* Feedback */}
       <div className="space-y-2">
         <Label htmlFor="feedback">Detailed Feedback *</Label>
         <Textarea
@@ -1386,7 +1303,6 @@ function FeedbackForm({ visit, onSuccess, onCancel }: FeedbackFormProps) {
         />
       </div>
 
-      {/* Next Action */}
       <div className="space-y-2">
         <Label htmlFor="nextAction">Next Action Required</Label>
         <Select
@@ -1408,14 +1324,13 @@ function FeedbackForm({ visit, onSuccess, onCancel }: FeedbackFormProps) {
         </Select>
       </div>
 
-      {/* Follow-up Date */}
       <div className="space-y-2">
-        <Label htmlFor="followUpDate">Follow-up Date</Label>
+        <Label htmlFor="nextActionDate">Follow-up Date</Label>
         <Input
-          id="followUpDate"
+          id="nextActionDate"
           type="date"
-          value={formData.followUpDate}
-          onChange={(e) => setFormData(prev => ({ ...prev, followUpDate: e.target.value }))}
+          value={formData.nextActionDate}
+          onChange={(e) => setFormData(prev => ({ ...prev, nextActionDate: e.target.value }))}
           min={format(new Date(), 'yyyy-MM-dd')}
         />
       </div>

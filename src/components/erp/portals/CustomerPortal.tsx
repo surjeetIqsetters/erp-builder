@@ -18,8 +18,9 @@ import {
   Home, Building2, DollarSign, FileText, Calendar, Download, Upload,
   CreditCard, Wallet, Clock, CheckCircle, AlertCircle, Eye, MessageSquare,
   Phone, Mail, MapPin, Bell, Settings, User, ChevronRight, TrendingUp,
-  FileCheck, AlertTriangle, HelpCircle, Send, ExternalLink, Image
+  FileCheck, AlertTriangle, HelpCircle, Send, ExternalLink, Image, Loader2
 } from 'lucide-react';
+import { useCustomers, useCustomerBookings, useCustomerPayments, useSupportTickets } from '@/hooks/use-erp-api';
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -127,6 +128,31 @@ export function CustomerPortal({ customerId }: CustomerPortalProps) {
   const [bookingDetailOpen, setBookingDetailOpen] = useState(false);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
   const [supportDialogOpen, setSupportDialogOpen] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: customersData, isLoading: customersLoading } = useCustomers({ limit: 1 });
+  const { data: bookingsData, isLoading: bookingsLoading } = useCustomerBookings(customerId || '');
+  const { data: paymentsData, isLoading: paymentsLoading } = useCustomerPayments(customerId || '');
+  const { data: ticketsData, isLoading: ticketsLoading } = useSupportTickets({ customerId, limit: 10 });
+
+  const isLoading = customersLoading || bookingsLoading || paymentsLoading || ticketsLoading;
+
+  // Enable real data when APIs have loaded
+  useEffect(() => {
+    if (customersData || bookingsData || paymentsData || ticketsData) {
+      setUseRealData(true);
+    }
+  }, [customersData, bookingsData, paymentsData, ticketsData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {

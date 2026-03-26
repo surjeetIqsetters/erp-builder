@@ -38,7 +38,9 @@ import {
   MessageSquare,
   User,
   ChevronRight,
+  Loader2,
 } from 'lucide-react';
+import { useConstructionProjects, useConstructionMaterials, useConstructionMilestones } from '@/hooks/use-erp-api';
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -120,6 +122,30 @@ export function SiteEngineerPortal() {
   const [materialRequestOpen, setMaterialRequestOpen] = useState(false);
   const [dailyReportOpen, setDailyReportOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: projectsData, isLoading: projectsLoading } = useConstructionProjects();
+  const { data: materialsData, isLoading: materialsLoading } = useConstructionMaterials('current');
+  const { data: milestonesData, isLoading: milestonesLoading } = useConstructionMilestones('current');
+
+  const isLoading = projectsLoading || materialsLoading || milestonesLoading;
+
+  // Enable real data when APIs have loaded
+  React.useEffect(() => {
+    if (projectsData || materialsData || milestonesData) {
+      setUseRealData(true);
+    }
+  }, [projectsData, materialsData, milestonesData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const unreadNotifications = mockNotifications.filter(n => !n.read).length;
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,8 +17,9 @@ import {
   DollarSign, TrendingUp, TrendingDown, AlertTriangle, CheckCircle, Clock,
   Users, FileText, CreditCard, ArrowUpRight, ArrowDownRight, Bell,
   Phone, Mail, Send, Eye, Edit, Plus, Calendar, BarChart3, PieChart,
-  Wallet, Building2, Receipt, IndianRupee, RefreshCw, UserCheck
+  Wallet, Building2, Receipt, IndianRupee, RefreshCw, UserCheck, Loader2
 } from 'lucide-react';
+import { usePayments, useOverdueAccounts, useCollectionSummary } from '@/hooks/use-erp-api';
 
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
 
@@ -86,10 +87,74 @@ export function FinanceManagerPortal() {
   const [selectedPayment, setSelectedPayment] = useState<typeof mockPendingApprovals[0] | null>(null);
   const [escalateOpen, setEscalateOpen] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState<typeof mockOverdueAccounts[0] | null>(null);
+  const [useRealData, setUseRealData] = useState(false);
 
-  const totalOverdue = mockOverdueAccounts.reduce((sum, acc) => sum + acc.outstanding, 0);
-  const todayCollection = mockCollectionSummary[0];
-  const collectionRate = (todayCollection.collected / todayCollection.target) * 100;
+  // Fetch real data from APIs
+  const { data: paymentsData, isLoading: paymentsLoading } = usePayments({ limit: 50 });
+  const { data: overdueData, isLoading: overdueLoading } = useOverdueAccounts({ limit: 20 });
+  const { data: collectionData, isLoading: collectionLoading } = useCollectionSummary({ period: 'today' });
+
+  // Use real data when available, otherwise fallback to mock data
+  const pendingApprovals = useRealData && paymentsData?.payments
+    ? paymentsData.payments
+        .filter((p: { status: string }) => p.status === 'PENDING' || p.status === 'PENDING_APPROVAL')
+        .slice(0, 4)
+        .map((p: { id: string; customerName?: string; amount: number; dueDate: string; status: string }) => ({
+          id: p.id,
+          customer: p.customerName || 'Customer',
+          project: 'Project',
+          amount: p.amount,
+          type: 'Payment',
+          status: p.status,
+          from: 'Sales Team',
+          days: Math.floor((Date.now() - new Date(p.dueDate).getTime()) / (1000 * 60 * 60 * 24)),
+        }))
+    : mockPendingApprovals;
+
+  const overdueAccounts = useRealData && overdueData?.accounts
+    ? overdueData.accounts.slice(0, 4).map((a: { id: string; customerName: string; outstanding: number; overdueDays: number; lastPaymentDate?: string }) => ({
+        id: a.id,
+        customer: a.customerName,
+        project: 'Project',
+        outstanding: a.outstanding,
+        overdueDays: a.overdueDays,
+        lastPayment: a.lastPaymentDate || new Date().toISOString(),
+        status: a.overdueDays > 45 ? 'CRITICAL' : a.overdueDays > 30 ? 'OVERDUE' : 'WARNING',
+        assignedTo: 'Collections Team',
+      }))
+    : mockOverdueAccounts;
+
+  const collectionSummary = useRealData && collectionData?.summary
+    ? [
+        { period: 'Today', target: 5000000, collected: collectionData.summary.todayCollected || 0, pending: 5000000 - (collectionData.summary.todayCollected || 0) },
+        { period: 'This Week', target: 25000000, collected: collectionData.summary.weekCollected || 0, pending: 25000000 - (collectionData.summary.weekCollected || 0) },
+        { period: 'This Month', target: 100000000, collected: collectionData.summary.monthCollected || 0, pending: 100000000 - (collectionData.summary.monthCollected || 0) },
+      ]
+    : mockCollectionSummary;
+
+  // Enable real data when APIs have loaded
+  useEffect(() => {
+    if (paymentsData || overdueData || collectionData) {
+      setUseRealData(true);
+    }
+  }, [paymentsData, overdueData, collectionData]);
+
+  const totalOverdue = overdueAccounts.reduce((sum, acc) => sum + acc.outstanding, 0);
+  const todayCollection = collectionSummary[0];
+  const collectionRate = todayCollection.target > 0 
+    ? (todayCollection.collected / todayCollection.target) * 100 
+    : 0;
+
+  const isLoading = paymentsLoading || overdueLoading || collectionLoading;
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {

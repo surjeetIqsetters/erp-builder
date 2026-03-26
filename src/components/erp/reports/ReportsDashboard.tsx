@@ -51,25 +51,38 @@ const formatPercent = (value: number) => `${value.toFixed(1)}%`;
 const COLORS = ['#10B981', '#3B82F6', '#8B5CF6', '#F59E0B', '#EF4444', '#6B7280', '#EC4899', '#06B6D4'];
 
 // Custom Tooltip
-const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: Array<{ name: string; value: number; color: string }>; label?: string }) => {
+const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     return (
       <div className="bg-white dark:bg-gray-800 p-3 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700">
-        <p className="font-medium text-sm text-gray-900 dark:text-white mb-2">{label}</p>
-        {payload.map((entry, index) => (
-          <div key={index} className="flex items-center gap-2 text-sm">
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
-            <span className="text-gray-600 dark:text-gray-400">{entry.name}:</span>
-            <span className="font-medium text-gray-900 dark:text-white">
-              {entry.name.toLowerCase().includes('revenue') || entry.name.toLowerCase().includes('amount')
-                ? formatCurrency(entry.value)
-                : entry.value.toLocaleString()}
-            </span>
-          </div>
-        ))}
+        <p className="font-medium text-sm text-gray-900 dark:text-white mb-2">
+          {label}
+        </p>
+
+        {payload.map((entry: any, index: number) => {
+          const name = (entry?.name || '').toString().toLowerCase();
+
+          return (
+            <div key={index} className="flex items-center gap-2 text-sm">
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{ backgroundColor: entry.color }}
+              />
+              <span className="text-gray-600 dark:text-gray-400">
+                {entry.name}:
+              </span>
+              <span className="font-medium text-gray-900 dark:text-white">
+                {name.includes('revenue') || name.includes('amount')
+                  ? formatCurrency(entry.value)
+                  : entry.value?.toLocaleString?.() ?? entry.value}
+              </span>
+            </div>
+          );
+        })}
       </div>
     );
   }
+
   return null;
 };
 

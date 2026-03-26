@@ -16,8 +16,10 @@ import {
   Users, TrendingUp, Target, Award, DollarSign, CheckCircle,
   Calendar, Clock, BarChart3, PieChart, ArrowUpRight, ArrowDownRight,
   Phone, Mail, Plus, Eye, Edit, Send, ChevronRight, UserPlus,
-  Building2, Settings, Bell, Filter, Search, MoreHorizontal
+  Building2, Settings, Bell, Filter, Search, MoreHorizontal, Loader2
 } from 'lucide-react';
+import { useLeads, useBookings, useSalesReport, useDashboardStats } from '@/hooks/use-erp-api';
+import { AgentPerformanceWidget, NextActionsWidget } from '@/components/analytics';
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -82,8 +84,95 @@ export function SalesManagerPortal() {
   const [selectedExecutive, setSelectedExecutive] = useState<typeof mockTeamMembers[0] | null>(null);
   const [executiveDetailOpen, setExecutiveDetailOpen] = useState(false);
   const [addExecutiveOpen, setAddExecutiveOpen] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
 
-  const teamAchievementPercent = (mockManager.teamAchieved / mockManager.teamTarget) * 100;
+  // Fetch real data from APIs
+  const { data: leadsData, isLoading: leadsLoading } = useLeads({ limit: 100 });
+  const { data: bookingsData, isLoading: bookingsLoading } = useBookings({ limit: 100 });
+  const { data: salesData, isLoading: salesLoading } = useSalesReport();
+  const { data: dashboardStats, isLoading: statsLoading } = useDashboardStats();
+
+  const isLoading = leadsLoading || bookingsLoading || salesLoading || statsLoading;
+
+  // Enable real data when APIs have loaded
+  React.useEffect(() => {
+    if (leadsData || bookingsData || salesData || dashboardStats) {
+      setUseRealData(true);
+    }
+  }, [leadsData, bookingsData, salesData, dashboardStats]);
+
+  // Compute stats from real data
+  const teamStats = React.useMemo(() => {
+    if (useRealData && dashboardStats) {
+      return {
+        teamTarget: 200000000,
+        teamAchieved: dashboardStats.revenue?.collected || 0,
+        teamConversions: dashboardStats.bookings?.total || 0,
+        avgConversionRate: dashboardStats.leads?.total 
+          ? ((dashboardStats.bookings?.total || 0) / dashboardStats.leads.total * 100).toFixed(1)
+          : 0,
+      };
+    }
+    return { teamTarget: mockManager.teamTarget, teamAchieved: mockManager.teamAchieved, teamConversions: mockManager.teamConversions, avgConversionRate: mockManager.avgConversionRate };
+  }, [dashboardStats, useRealData]);
+
+  const teamAchievementPercent = (teamStats.teamAchieved / teamStats.teamTarget) * 100;
+
+  // Compute team members from real data
+  const computedTeamMembers = React.useMemo(() => {
+    if (!useRealData || !leadsData?.leads) {
+      return mockTeamMembers;
+    }
+    const leads = leadsData.leads;
+    const groupedByProject = leads.reduce((acc: any, lead: any) => {
+      const exec = lead.assignedTo || 'Unassigned';
+      if (!acc[exec]) acc[exec] = { leads: 0, conversions: 0 };
+      acc[exec].leads++;
+      if (lead.status === 'BOOKED' || lead.status === 'CONVERTED') acc[exec].conversions++;
+      return acc;
+    }, {});
+
+    return Object.entries(groupedByProject).map(([name, data]: [string, any], idx: number) => ({
+      id: `SE-${idx + 1}`,
+      name,
+      email: `${name.toLowerCase().replace(' ', '.')}@realestateserp.com`,
+      target: 50000000,
+      achieved: data.conversions * 8500000,
+      leads: data.leads,
+      conversions: data.conversions,
+      conversionRate: data.leads > 0 ? ((data.conversions / data.leads) * 100).toFixed(1) : 0,
+      status: 'ACTIVE',
+    }));
+  }, [leadsData, useRealData]);
+
+  // Compute team leads requiring attention
+  const computedTeamLeads = React.useMemo(() => {
+    if (!useRealData || !leadsData?.leads) {
+      return mockTeamLeads;
+    }
+    return leadsData.leads
+      .filter((l: any) => l.priority === 'HIGH' || l.status === 'HOT' || l.status === 'NEW')
+      .slice(0, 10)
+      .map((lead: any) => ({
+        id: lead.id,
+        name: lead.name,
+        executive: lead.assignedTo || null,
+        project: lead.projectName || 'Unknown',
+        status: lead.status || 'NEW',
+        stage: lead.stage || 'NEW',
+        priority: lead.priority || 'MEDIUM',
+        unassignedSince: lead.assignedTo ? 'Assigned' : 'Unassigned',
+      }));
+  }, [leadsData, useRealData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getPerformanceColor = (rate: number, target: number = 30) => {
     if (rate >= target) return 'text-green-600';
@@ -104,22 +193,22 @@ export function SalesManagerPortal() {
                 </AvatarFallback>
               </Avatar>
               <div>
-                <h2 className="text-xl font-semibold">{mockManager.name}</h2>
+                <h2 className="text-xl font-semibold">Sales Manager</h2>
                 <div className="flex items-center gap-2 text-purple-100 text-sm">
                   <span>Sales Manager</span>
                   <span>•</span>
-                  <span>Team of {mockManager.teamSize}</span>
+                  <span>Team Overview</span>
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-6">
               <div className="text-right">
                 <p className="text-sm text-purple-100">Team Target</p>
-                <p className="text-2xl font-bold">{formatCurrency(mockManager.teamTarget)}</p>
+                <p className="text-2xl font-bold">{formatCurrency(teamStats.teamTarget)}</p>
               </div>
               <div className="text-right">
                 <p className="text-sm text-purple-100">Achieved</p>
-                <p className="text-2xl font-bold text-green-200">{formatCurrency(mockManager.teamAchieved)}</p>
+                <p className="text-2xl font-bold text-green-200">{formatCurrency(teamStats.teamAchieved)}</p>
               </div>
             </div>
           </div>
@@ -145,7 +234,7 @@ export function SalesManagerPortal() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Conversions</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{mockManager.teamConversions}</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{teamStats.teamConversions}</p>
               </div>
               <Award className="h-5 w-5 text-green-600" />
             </div>
@@ -156,7 +245,7 @@ export function SalesManagerPortal() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Avg Conversion</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{mockManager.avgConversionRate}%</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{teamStats.avgConversionRate}%</p>
               </div>
               <TrendingUp className="h-5 w-5 text-blue-600" />
             </div>
@@ -208,6 +297,12 @@ export function SalesManagerPortal() {
 
         {/* Dashboard Tab */}
         <TabsContent value="dashboard" className="mt-6 space-y-6">
+          {/* Analytics Widgets */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <AgentPerformanceWidget />
+            <NextActionsWidget limit={4} />
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Top Performers */}
             <Card>
@@ -216,10 +311,10 @@ export function SalesManagerPortal() {
                 <CardDescription>This week's star performers</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
-                {mockTeamMembers
-                  .sort((a, b) => b.conversionRate - a.conversionRate)
+                {computedTeamMembers
+                  .sort((a: any, b: any) => b.conversionRate - a.conversionRate)
                   .slice(0, 3)
-                  .map((exec, idx) => (
+                  .map((exec: any, idx: number) => (
                     <div key={exec.id} className={cn(
                       "flex items-center gap-4 p-3 rounded-lg",
                       idx === 0 && "bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800",
@@ -264,7 +359,7 @@ export function SalesManagerPortal() {
                 </Button>
               </CardHeader>
               <CardContent className="space-y-3">
-                {mockTeamLeads.filter(l => l.priority === 'HIGH').slice(0, 4).map((lead) => (
+                {computedTeamLeads.filter((l: any) => l.priority === 'HIGH').slice(0, 4).map((lead: any) => (
                   <div key={lead.id} className="flex items-center gap-4 p-3 bg-red-50 dark:bg-red-900/10 rounded-lg border border-red-100 dark:border-red-900/30">
                     <Avatar className="h-9 w-9">
                       <AvatarFallback className="bg-red-100 text-red-700">{lead.name.charAt(0)}</AvatarFallback>
@@ -289,7 +384,7 @@ export function SalesManagerPortal() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-5 gap-4">
-                  {mockTeamMembers.map((exec) => {
+                  {computedTeamMembers.slice(0, 5).map((exec: any) => {
                     const achievement = (exec.achieved / exec.target) * 100;
                     return (
                       <div key={exec.id} className="text-center">
@@ -333,7 +428,7 @@ export function SalesManagerPortal() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mockTeamMembers.map((exec) => {
+                  {computedTeamMembers.map((exec: any) => {
                     const achievement = (exec.achieved / exec.target) * 100;
                     return (
                       <TableRow key={exec.id} className="border-b border-gray-100 dark:border-gray-800">
@@ -399,7 +494,7 @@ export function SalesManagerPortal() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mockTeamLeads.map((lead) => (
+                  {computedTeamLeads.map((lead: any) => (
                     <TableRow key={lead.id} className="border-b border-gray-100 dark:border-gray-800">
                       <TableCell>
                         <div>
@@ -451,7 +546,14 @@ export function SalesManagerPortal() {
         {/* Analytics Tab */}
         <TabsContent value="analytics" className="mt-6 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {mockPerformance.map((period, idx) => (
+            {[{
+              period: 'Current Period',
+              leads: dashboardStats?.leads?.total || 0,
+              calls: dashboardStats?.leads?.total || 0,
+              siteVisits: Math.floor((dashboardStats?.leads?.total || 0) * 0.15),
+              conversions: dashboardStats?.bookings?.total || 0,
+              revenue: dashboardStats?.revenue?.collected || 0,
+            }].map((period: any, idx: number) => (
               <Card key={idx}>
                 <CardHeader>
                   <CardTitle className="text-lg">{period.period}</CardTitle>
@@ -499,7 +601,7 @@ export function SalesManagerPortal() {
               <Select>
                 <SelectTrigger><SelectValue placeholder="Choose lead" /></SelectTrigger>
                 <SelectContent>
-                  {mockTeamLeads.map(lead => (
+                  {computedTeamLeads.map((lead: any) => (
                     <SelectItem key={lead.id} value={lead.id}>{lead.name} - {lead.project}</SelectItem>
                   ))}
                 </SelectContent>
@@ -510,7 +612,7 @@ export function SalesManagerPortal() {
               <Select>
                 <SelectTrigger><SelectValue placeholder="Choose executive" /></SelectTrigger>
                 <SelectContent>
-                  {mockTeamMembers.map(exec => (
+                  {computedTeamMembers.map((exec: any) => (
                     <SelectItem key={exec.id} value={exec.id}>{exec.name}</SelectItem>
                   ))}
                 </SelectContent>

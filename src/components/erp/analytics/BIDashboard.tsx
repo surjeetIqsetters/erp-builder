@@ -30,6 +30,7 @@ import {
   PieChart, LineChart, Activity, RefreshCw,
   Download, Filter, Calendar, ArrowUpRight, ArrowDownRight,
 } from 'lucide-react';
+import { useDashboardStats, useRevenueReport, useSalesReport, useAgingReport } from '@/hooks/use-erp-api';
 
 // ============================================
 // Types

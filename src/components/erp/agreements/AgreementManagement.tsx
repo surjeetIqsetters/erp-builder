@@ -17,7 +17,7 @@
 
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Card,
   CardContent,
@@ -49,6 +49,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useToast } from '@/hooks/use-toast';
+import { useAgreements } from '@/hooks/use-erp-api';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   FileText,
   FileSignature,
@@ -72,7 +74,6 @@ import {
   Copy,
   History,
   Settings,
-  Template,
   Edit3,
 } from 'lucide-react';
 import {
@@ -459,11 +460,65 @@ export default function AgreementManagement() {
   const [selectedAgreement, setSelectedAgreement] = useState<Agreement | null>(null);
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [selectedBooking, setSelectedBooking] = useState<string>('');
+  const [agreements, setAgreements] = useState<Agreement[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
   const { toast } = useToast();
+
+  // Fetch real data from API
+  const { data: agreementsData, isLoading } = useAgreements({
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    limit: 50
+  });
+
+  // Update data when API loads
+  useEffect(() => {
+    if (agreementsData?.agreements) {
+      // Map API response to local Agreement type
+      const mappedAgreements: Agreement[] = agreementsData.agreements.map((a: any) => ({
+        id: a.id,
+        agreementNumber: a.agreementNumber,
+        bookingId: a.bookingId,
+        type: a.type || 'BOOKING_AGREEMENT',
+        status: mapApiStatus(a.status),
+        customerName: a.customerName || a.customer?.name || 'Unknown',
+        projectName: a.projectName || a.property?.project?.name || 'Unknown',
+        unitNumber: a.unitNumber || a.property?.unitNumber || '-',
+        totalAmount: a.totalAmount || 0,
+        version: a.version || 1,
+        createdAt: new Date(a.createdAt),
+        updatedAt: new Date(a.updatedAt || a.createdAt),
+        signedAt: a.signedAt ? new Date(a.signedAt) : undefined,
+        registeredAt: a.registeredAt ? new Date(a.registeredAt) : undefined,
+        pdfUrl: a.pdfUrl,
+        signedPdfUrl: a.signedPdfUrl,
+        signers: a.signers || [],
+      }));
+      setAgreements(mappedAgreements);
+      setUseRealData(true);
+    }
+  }, [agreementsData]);
+
+  // Map API status to local status
+  const mapApiStatus = (status: string): AgreementStatus => {
+    const statusMap: Record<string, AgreementStatus> = {
+      'DRAFT': 'DRAFT',
+      'PENDING': 'PENDING_REVIEW',
+      'PENDING_REVIEW': 'PENDING_REVIEW',
+      'APPROVED': 'APPROVED',
+      'SENT': 'SENT_FOR_SIGNATURE',
+      'SENT_FOR_SIGNATURE': 'SENT_FOR_SIGNATURE',
+      'SIGNED': 'SIGNED',
+      'EXECUTED': 'SIGNED',
+      'REGISTERED': 'REGISTERED',
+      'CANCELLED': 'CANCELLED',
+    };
+    return statusMap[status] || 'DRAFT';
+  };
 
   // Filter agreements
   const filteredAgreements = useMemo(() => {
-    return mockAgreements.filter(a => {
+    const sourceData = useRealData ? agreements : mockAgreements;
+    return sourceData.filter(a => {
       const matchesSearch = a.agreementNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
         a.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         a.projectName.toLowerCase().includes(searchQuery.toLowerCase());
@@ -471,7 +526,7 @@ export default function AgreementManagement() {
       const matchesType = typeFilter === 'all' || a.type === typeFilter;
       return matchesSearch && matchesStatus && matchesType;
     });
-  }, [searchQuery, statusFilter, typeFilter]);
+  }, [agreements, useRealData, searchQuery, statusFilter, typeFilter]);
 
   const handleAction = (action: string, agreement: Agreement) => {
     setSelectedAgreement(agreement);
@@ -507,6 +562,24 @@ export default function AgreementManagement() {
     setSelectedTemplate('');
   };
 
+  // Show loading skeleton on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-10 w-40" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {[...Array(4)].map((_, i) => (
+            <Skeleton key={i} className="h-24 w-full" />
+          ))}
+        </div>
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -515,6 +588,9 @@ export default function AgreementManagement() {
           <h2 className="text-2xl font-bold flex items-center gap-2">
             <FileSignature className="h-6 w-6" />
             Agreement Management
+            {useRealData && (
+              <Badge variant="outline" className="ml-2 text-xs">Live Data</Badge>
+            )}
           </h2>
           <p className="text-muted-foreground">
             Generate, sign, and manage property agreements

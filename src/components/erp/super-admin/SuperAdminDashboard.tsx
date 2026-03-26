@@ -10,6 +10,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
   Progress, ScrollArea, Avatar, Separator, Switch,
+  Skeleton,
 } from '@/components/ui';
 import {
   Building2, Users, DollarSign, TrendingUp, TrendingDown,
@@ -24,6 +25,7 @@ import {
   Tooltip, ResponsiveContainer, PieChart as RechartsPieChart, Pie, Cell,
   BarChart as RechartsBarChart, Bar, Legend, Area, AreaChart,
 } from 'recharts';
+import { usePlatformStats, usePlatformTenants, usePlatformAnalytics, useBillingInvoices } from '@/hooks/use-erp-api';
 
 // Format currency
 const formatCurrency = (amount: number) => {
@@ -100,57 +102,38 @@ function StatsCard({
 
 // Main Super Admin Dashboard
 export function SuperAdminDashboard() {
-  const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState<any>(null);
   const [plans, setPlans] = useState<any[]>([]);
   const [tenants, setTenants] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState('overview');
 
-  // Fetch stats
-  const fetchStats = useCallback(async () => {
-    try {
-      const response = await fetch('/api/super-admin/stats');
-      const data = await response.json();
-      if (data.success) {
-        setStats(data.data);
-      }
-    } catch (error) {
-      console.error('Failed to fetch stats:', error);
-    }
-  }, []);
+  // Fetch stats using hooks
+  const { data: platformStats, isLoading: statsLoading, refetch: refetchStats } = usePlatformStats();
+  const { data: tenantsData, isLoading: tenantsLoading, refetch: refetchTenants } = usePlatformTenants({ limit: 100 });
+  const { data: analyticsData, isLoading: analyticsLoading } = usePlatformAnalytics();
+  const { data: invoicesData } = useBillingInvoices({ limit: 50 });
 
-  // Fetch plans
-  const fetchPlans = useCallback(async () => {
-    try {
-      const response = await fetch('/api/super-admin/plans');
-      const data = await response.json();
-      if (data.success) {
-        setPlans(data.data);
-      }
-    } catch (error) {
-      console.error('Failed to fetch plans:', error);
+  // Update local state when API data loads
+  useEffect(() => {
+    if (platformStats) {
+      setStats(platformStats);
     }
-  }, []);
-
-  // Fetch tenants
-  const fetchTenants = useCallback(async () => {
-    try {
-      const response = await fetch('/api/super-admin/tenants?limit=100');
-      const data = await response.json();
-      if (data.success) {
-        setTenants(data.data.tenants);
-      }
-    } catch (error) {
-      console.error('Failed to fetch tenants:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  }, [platformStats]);
 
   useEffect(() => {
-    Promise.all([fetchStats(), fetchPlans(), fetchTenants()]);
-  }, [fetchStats, fetchPlans, fetchTenants]);
+    if (tenantsData?.tenants) {
+      setTenants(tenantsData.tenants);
+    }
+  }, [tenantsData]);
+
+  useEffect(() => {
+    if (invoicesData?.invoices) {
+      setPayments(invoicesData.invoices);
+    }
+  }, [invoicesData]);
+
+  const loading = statsLoading || tenantsLoading;
 
   if (loading) {
     return (
@@ -171,7 +154,7 @@ export function SuperAdminDashboard() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => fetchStats()}>
+          <Button variant="outline" onClick={() => { refetchStats(); refetchTenants(); }}>
             <RefreshCw className="h-4 w-4 mr-2" />
             Refresh
           </Button>

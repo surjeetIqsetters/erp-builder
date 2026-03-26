@@ -63,6 +63,9 @@ model User {
   // Property/Project relations
   propertyStatusHistory PropertyStatusHistory[]  @relation("UserPropertyStatusChanges")
   projectDocuments     ProjectDocument[]     @relation("UserProjectDocuments")
+  
+  // WhatsApp automations created by user
+  whatsappAutomations  WhatsAppAutomation[]
 
   @@index([email])
   @@index([phone])
@@ -564,7 +567,7 @@ model Project {
   // RERA details
   reraNumber            String?             @map("rera_number")
   reraWebsite           String?             @map("rera_website")
-  
+   siteVisits SiteVisit[]     
   // Area details
   totalArea             Float               @map("total_area") // in sq.ft
   totalUnits            Int                 @map("total_units")
@@ -897,7 +900,7 @@ model SiteVisit {
   // Visit details
   scheduledDate         DateTime            @map("scheduled_date")
   actualDate            DateTime?           @map("actual_date")
-  status                String              @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED, NO_SHOW
+  status                String              @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED, NO_SHOW, RESCHEDULED
   
   // Personnel
   accompanyingPersonId  String?             @map("accompanying_person_id")
@@ -908,13 +911,21 @@ model SiteVisit {
   interested            Boolean?
   interestLevel         String?             // HIGH, MEDIUM, LOW
   
+  // Extended Feedback (NEW FIELDS)
+  interestedUnits       String?             @map("interested_units")
+  budgetConfirmed       Boolean?            @map("budget_confirmed")
+  objections            String?
+  nextAction            String?             @map("next_action")
+  followUpDate          DateTime?           @map("follow_up_date")
+  
   // Transport
   pickupRequired        Boolean             @default(false) @map("pickup_required")
   pickupLocation        String?             @map("pickup_location")
   
   createdAt             DateTime            @default(now()) @map("created_at")
   updatedAt             DateTime            @updatedAt @map("updated_at")
-
+  projectId String @map("project_id")
+  project   Project @relation(fields: [projectId], references: [id]) // ADD THIS
   // Relations
   lead                  Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
@@ -922,7 +933,6 @@ model SiteVisit {
   @@index([scheduledDate])
   @@map("site_visits")
 }
-
 // ============================================
 // BOOKING MANAGEMENT
 // ============================================
@@ -1313,6 +1323,7 @@ model TaskComment {
   taskId                String              @map("task_id")
   userId                String              @map("user_id")
   content               String
+  isInternal            Boolean             @default(false) @map("is_internal")
   createdAt             DateTime            @default(now()) @map("created_at")
   updatedAt             DateTime            @updatedAt @map("updated_at")
 
@@ -2989,6 +3000,7 @@ model PaymentGatewayTransaction {
   // Error handling
   errorCode             String?             @map("error_code")
   errorMessage          String?             @map("error_message")
+  failureReason         String?             @map("failure_reason")
   
   // Refund details
   refundId              String?             @map("refund_id")
@@ -2999,6 +3011,9 @@ model PaymentGatewayTransaction {
   ipAddress             String?             @map("ip_address")
   userAgent             String?             @map("user_agent")
   deviceId              String?             @map("device_id")
+  idempotencyKey        String?             @unique @map("idempotency_key")
+  checkoutData          String?             @map("checkout_data")
+  metadata              String?
   
   // Webhook data
   webhookReceived       Boolean             @default(false) @map("webhook_received")
@@ -3013,6 +3028,7 @@ model PaymentGatewayTransaction {
   @@index([customerId])
   @@index([status])
   @@index([gateway])
+  @@index([idempotencyKey])
   @@map("payment_gateway_transactions")
 }
 
@@ -3147,6 +3163,9 @@ model WhatsAppTemplate {
   createdAt             DateTime            @default(now()) @map("created_at")
   updatedAt             DateTime            @updatedAt @map("updated_at")
   
+  // Relations
+  automations           WhatsAppAutomation[]
+  
   @@index([category])
   @@index([status])
   @@map("whatsapp_templates")
@@ -3195,6 +3214,7 @@ model WhatsAppMessage {
   deliveredAt           DateTime?           @map("delivered_at")
   readAt                DateTime?           @map("read_at")
   failedAt              DateTime?           @map("failed_at")
+  receivedAt            DateTime?           @map("received_at")
   
   // Reply tracking
   replyToMessageId      String?             @map("reply_to_message_id")
@@ -3202,6 +3222,7 @@ model WhatsAppMessage {
   // Automation
   isAutomated           Boolean             @default(false) @map("is_automated")
   automationRule        String?             @map("automation_rule")
+  failureReason         String?             @map("failure_reason")
   
   createdAt             DateTime            @default(now()) @map("created_at")
   updatedAt             DateTime            @updatedAt @map("updated_at")
@@ -3296,17 +3317,41 @@ model WhatsAppAutomation {
   // Action
   templateId            String              @map("template_id")
   delayMinutes          Int                 @default(0) @map("delay_minutes")
+  delayUnit             String              @default("minutes") @map("delay_unit") // minutes, hours, days
+  
+  // Target
+  targetAudience        String?             @map("target_audience") // JSON
   
   // Status
   isActive              Boolean             @default(true) @map("is_active")
   
   triggerCount          Int                 @default(0) @map("trigger_count")
   
+  // Creator
+  createdById           String?             @map("created_by_id")
+  
   createdAt             DateTime            @default(now()) @map("created_at")
   updatedAt             DateTime            @updatedAt @map("updated_at")
   
+  // Relations
+  template              WhatsAppTemplate?   @relation(fields: [templateId], references: [id])
+  createdBy             User?               @relation(fields: [createdById], references: [id])
+  
   @@index([triggerType])
+  @@index([templateId])
   @@map("whatsapp_automations")
+}
+
+/// WhatsApp Opt-Out List
+model WhatsAppOptOut {
+  id                    String              @id @default(cuid())
+  phone                 String              @unique
+  optedOutAt            DateTime            @map("opted_out_at")
+  reason                String?
+  createdAt             DateTime            @default(now()) @map("created_at")
+  
+  @@index([phone])
+  @@map("whatsapp_opt_outs")
 }
 
 // ============================================
@@ -3618,4 +3663,263 @@ model TallySyncLog {
   @@index([syncSessionId])
   @@index([startedAt])
   @@map("tally_sync_logs")
+}
+
+// ============================================
+// ANALYTICS DATA WAREHOUSE
+// ============================================
+
+/// Date dimension table for analytics
+model AnalyticsDate {
+  dateId              Int       @id  // YYYYMMDD format
+  fullDate            DateTime  @unique
+  year                Int
+  quarter             Int
+  month               Int
+  monthName           String    @map("month_name")
+  weekOfYear          Int       @map("week_of_year")
+  dayOfMonth          Int       @map("day_of_month")
+  dayOfWeek           Int       @map("day_of_week")
+  dayName             String    @map("day_name")
+  isWeekend           Boolean   @default(false) @map("is_weekend")
+  isHoliday           Boolean   @default(false) @map("is_holiday")
+  fiscalYear          Int?      @map("fiscal_year")
+  fiscalQuarter       Int?      @map("fiscal_quarter")
+  
+  @@map("analytics_dates")
+}
+
+/// Project dimension for analytics
+model AnalyticsProject {
+  projectId           String    @id @map("project_id")
+  projectName         String    @map("project_name")
+  city                String?
+  state               String?
+  status              String?
+  projectType         String?   @map("project_type")
+  launchDate          DateTime? @map("launch_date")
+  expectedCompletion  DateTime? @map("expected_completion")
+  totalUnits          Int       @default(0) @map("total_units")
+  priceRangeMin       Float     @default(0) @map("price_range_min")
+  priceRangeMax       Float     @default(0) @map("price_range_max")
+  isActive            Boolean   @default(true) @map("is_active")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  leadEvents          AnalyticsLeadEvent[]
+  bookings            AnalyticsBooking[]
+  payments            AnalyticsPayment[]
+  dailyMetrics        AnalyticsDailyMetric[]
+  
+  @@map("analytics_projects")
+}
+
+/// Customer dimension for analytics
+model AnalyticsCustomer {
+  customerId          String    @id @map("customer_id")
+  customerName        String    @map("customer_name")
+  email               String?
+  phone               String?
+  customerType        String    @default("INDIVIDUAL") @map("customer_type")
+  source              String?
+  firstLeadDate       DateTime? @map("first_lead_date")
+  totalLeads          Int       @default(0) @map("total_leads")
+  totalBookings       Int       @default(0) @map("total_bookings")
+  totalBookingsValue  Float     @default(0) @map("total_bookings_value")
+  lifetimeValue       Float     @default(0) @map("lifetime_value")
+  riskScore           Float     @default(0) @map("risk_score")
+  engagementScore     Float     @default(0) @map("engagement_score")
+  isActive            Boolean   @default(true) @map("is_active")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  bookings            AnalyticsBooking[]
+  payments            AnalyticsPayment[]
+  
+  @@map("analytics_customers")
+}
+
+/// Lead events fact table
+model AnalyticsLeadEvent {
+  id                  String    @id @default(cuid())
+  leadId              String    @map("lead_id")
+  eventType           String    @map("event_type")
+  eventDateId         Int       @map("event_date_id")
+  eventTimestamp      DateTime  @map("event_timestamp")
+  
+  // Dimensions
+  projectId           String?   @map("project_id")
+  agentId             String?   @map("agent_id")
+  customerId          String?   @map("customer_id")
+  source              String?
+  
+  // Measures
+  leadScore           Float     @default(0) @map("lead_score")
+  
+  // State
+  previousStage       String?   @map("previous_stage")
+  newStage            String?   @map("new_stage")
+  
+  createdAt           DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  project             AnalyticsProject? @relation(fields: [projectId], references: [projectId])
+  
+  @@index([eventDateId])
+  @@index([projectId])
+  @@index([agentId])
+  @@index([leadId])
+  @@map("analytics_lead_events")
+}
+
+/// Booking facts table
+model AnalyticsBooking {
+  id                  String    @id @default(cuid())
+  bookingId           String    @unique @map("booking_id")
+  bookingNumber       String?   @map("booking_number")
+  bookingDateId       Int       @map("booking_date_id")
+  bookingTimestamp    DateTime  @map("booking_timestamp")
+  
+  // Dimensions
+  projectId           String    @map("project_id")
+  agentId             String?   @map("agent_id")
+  customerId          String    @map("customer_id")
+  propertyId          String?   @map("property_id")
+  unitNumber          String?   @map("unit_number")
+  propertyType        String?   @map("property_type")
+  configuration       String?
+  
+  // Financial measures
+  baseAmount          Float     @map("base_amount")
+  plcCharges          Float     @default(0) @map("plc_charges")
+  otherCharges        Float     @default(0) @map("other_charges")
+  gstAmount           Float     @map("gst_amount")
+  totalAmount         Float     @map("total_amount")
+  bookingAmount       Float     @map("booking_amount")
+  discountAmount      Float     @default(0) @map("discount_amount")
+  pricePerSqft        Float     @default(0) @map("price_per_sqft")
+  
+  // Status
+  bookingStatus       String    @default("PENDING") @map("booking_status")
+  
+  createdAt           DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  project             AnalyticsProject @relation(fields: [projectId], references: [projectId])
+  customer            AnalyticsCustomer @relation(fields: [customerId], references: [customerId])
+  
+  @@index([bookingDateId])
+  @@index([projectId])
+  @@index([agentId])
+  @@index([bookingStatus])
+  @@map("analytics_bookings")
+}
+
+/// Payment facts table
+model AnalyticsPayment {
+  id                  String    @id @default(cuid())
+  paymentId           String    @unique @map("payment_id")
+  paymentNumber       String?   @map("payment_number")
+  dueDateId           Int       @map("due_date_id")
+  paidDateId          Int?      @map("paid_date_id")
+  
+  // Dimensions
+  bookingId           String    @map("booking_id")
+  projectId           String    @map("project_id")
+  customerId          String    @map("customer_id")
+  agentId             String?   @map("agent_id")
+  
+  // Payment details
+  paymentType         String    @map("payment_type")
+  installmentNumber   Int?      @map("installment_number")
+  
+  // Amounts
+  dueAmount           Float     @map("due_amount")
+  paidAmount          Float     @default(0) @map("paid_amount")
+  outstandingAmount   Float     @map("outstanding_amount")
+  lateFee             Float     @default(0) @map("late_fee")
+  
+  // Status
+  paymentStatus       String    @default("PENDING") @map("payment_status")
+  daysOverdue         Int       @default(0) @map("days_overdue")
+  
+  // Dates
+  dueDate             DateTime  @map("due_date")
+  paidDate            DateTime? @map("paid_date")
+  
+  // Payment method
+  paymentMethod       String?   @map("payment_method")
+  
+  createdAt           DateTime  @default(now()) @map("created_at")
+  
+  // Relations
+  project             AnalyticsProject @relation(fields: [projectId], references: [projectId])
+  customer            AnalyticsCustomer @relation(fields: [customerId], references: [customerId])
+  
+  @@index([dueDateId])
+  @@index([projectId])
+  @@index([customerId])
+  @@index([paymentStatus])
+  @@map("analytics_payments")
+}
+
+/// Daily aggregated metrics
+model AnalyticsDailyMetric {
+  id                  String    @id @default(cuid())
+  dateId              Int       @map("date_id")
+  projectId           String    @default("ALL") @map("project_id")
+  metricType          String    @default("summary") @map("metric_type")
+  
+  // Lead metrics
+  leadsNew            Int       @default(0) @map("leads_new")
+  leadsContacted      Int       @default(0) @map("leads_contacted")
+  leadsQualified      Int       @default(0) @map("leads_qualified")
+  leadsBooked         Int       @default(0) @map("leads_booked")
+  
+  // Booking metrics
+  bookingsCount       Int       @default(0) @map("bookings_count")
+  bookingValue        Float     @default(0) @map("booking_value")
+  
+  // Revenue metrics
+  revenueCollected    Float     @default(0) @map("revenue_collected")
+  
+  updatedAt           DateTime  @default(now()) @map("updated_at")
+  
+  // Relations
+  project             AnalyticsProject @relation(fields: [projectId], references: [projectId])
+  
+  @@unique([dateId, projectId, metricType])
+  @@index([dateId])
+  @@map("analytics_daily_metrics")
+}
+
+/// Agent performance tracking
+model AnalyticsAgentPerformance {
+  id                  String    @id @default(cuid())
+  dateId              Int       @map("date_id")
+  agentId             String    @map("agent_id")
+  
+  // Activity metrics
+  callsMade           Int       @default(0) @map("calls_made")
+  emailsSent          Int       @default(0) @map("emails_sent")
+  meetingsHeld        Int       @default(0) @map("meetings_held")
+  siteVisits          Int       @default(0) @map("site_visits")
+  
+  // Outcome metrics
+  leadsAssigned       Int       @default(0) @map("leads_assigned")
+  leadsConverted      Int       @default(0) @map("leads_converted")
+  bookingsMade        Int       @default(0) @map("bookings_made")
+  revenueGenerated    Float     @default(0) @map("revenue_generated")
+  
+  // Scores (0-100)
+  activityScore       Float     @default(0) @map("activity_score")
+  effectivenessScore  Float     @default(0) @map("effectiveness_score")
+  compositeScore      Float     @default(0) @map("composite_score")
+  
+  createdAt           DateTime  @default(now()) @map("created_at")
+  
+  @@unique([dateId, agentId])
+  @@index([dateId])
+  @@index([agentId])
+  @@map("analytics_agent_performance")
 }

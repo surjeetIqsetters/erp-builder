@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,8 +18,10 @@ import {
   Phone, PhoneCall, Users, Calendar, CheckCircle, Clock, FileText, Headphones,
   Target, TrendingUp, UserCheck, ArrowRight, Send, Bell, AlertCircle,
   ChevronRight, Play, Pause, MessageSquare, Building2, X, Eye, Edit,
-  Volume2, VolumeX, Mic, MicOff, PhoneOff, UserPlus
+  Volume2, VolumeX, Mic, MicOff, PhoneOff, UserPlus, Loader2
 } from 'lucide-react';
+import { useLeads, useDashboardStats } from '@/hooks/use-erp-api';
+import { LeadScoringWidget, NextActionsWidget } from '@/components/analytics';
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -203,6 +205,29 @@ export function TelecallerPortal() {
   const [isCallActive, setIsCallActive] = useState(false);
   const [callTimer, setCallTimer] = useState(0);
   const [notificationsPanel, setNotificationsPanel] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: leadsData, isLoading: leadsLoading } = useLeads({ limit: 50 });
+  const { data: dashboardStats, isLoading: statsLoading } = useDashboardStats();
+
+  const isLoading = leadsLoading || statsLoading;
+
+  // Enable real data when APIs have loaded
+  React.useEffect(() => {
+    if (leadsData || dashboardStats) {
+      setUseRealData(true);
+    }
+  }, [leadsData, dashboardStats]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -251,7 +276,43 @@ export function TelecallerPortal() {
     }
   };
 
-  const callProgress = (mockTelecaller.callsToday / mockTelecaller.callsTarget) * 100;
+  // Compute telecaller stats from API data
+  const computedTelecaller = useMemo(() => {
+    if (!useRealData || !leadsData?.leads) {
+      return mockTelecaller;
+    }
+    const leads = leadsData.leads;
+    const qualifiedCount = leads.filter((l: any) => l.status === 'QUALIFIED').length;
+    const appointmentsCount = leads.filter((l: any) => l.status === 'SITE_VISIT_SCHEDULED').length;
+    const connectRate = leads.length > 0 ? Math.round((qualifiedCount / leads.length) * 100) : 0;
+    
+    return {
+      ...mockTelecaller,
+      callsToday: leads.length,
+      qualifiedLeads: qualifiedCount,
+      appointmentsSet: appointmentsCount,
+      connectRate: connectRate,
+    };
+  }, [leadsData, useRealData]);
+
+  // Compute call queue from real leads
+  const computedCallQueue = useMemo(() => {
+    if (!useRealData || !leadsData?.leads) {
+      return mockCallQueue;
+    }
+    return leadsData.leads.slice(0, 10).map((lead: any) => ({
+      id: lead.id,
+      name: lead.name,
+      phone: lead.phone || lead.email,
+      project: lead.projectName || 'Unknown',
+      status: lead.status,
+      priority: lead.priority || 'MEDIUM',
+      lastCallAt: lead.lastActivityAt,
+      notes: lead.notes || '',
+    }));
+  }, [leadsData, useRealData]);
+
+  const callProgress = (computedTelecaller.callsToday / computedTelecaller.callsTarget) * 100;
 
   const handleStartCall = (lead: typeof mockCallQueue[0]) => {
     setSelectedLead(lead);
@@ -274,15 +335,15 @@ export function TelecallerPortal() {
             <div className="flex items-center gap-4">
               <Avatar className="h-14 w-14 border-2 border-white/30">
                 <AvatarFallback className="bg-white/20 text-white text-lg">
-                  {mockTelecaller.name.charAt(0)}
+                  {computedTelecaller.name.charAt(0)}
                 </AvatarFallback>
               </Avatar>
               <div>
-                <h2 className="text-xl font-semibold">{mockTelecaller.name}</h2>
+                <h2 className="text-xl font-semibold">{computedTelecaller.name}</h2>
                 <div className="flex items-center gap-2 text-cyan-100 text-sm">
                   <span>Telecaller / BDE</span>
                   <span>•</span>
-                  <span>{mockTelecaller.email}</span>
+                  <span>{computedTelecaller.email}</span>
                 </div>
               </div>
             </div>
@@ -290,7 +351,7 @@ export function TelecallerPortal() {
               {/* Daily Call Target Progress */}
               <div className="text-right">
                 <p className="text-sm text-cyan-100">Daily Call Target</p>
-                <p className="text-2xl font-bold">{mockTelecaller.callsToday}/{mockTelecaller.callsTarget}</p>
+                <p className="text-2xl font-bold">{computedTelecaller.callsToday}/{computedTelecaller.callsTarget}</p>
                 <Progress value={callProgress} className="w-32 h-2 bg-white/20 mt-1" />
               </div>
               {/* Notifications */}
@@ -362,8 +423,8 @@ export function TelecallerPortal() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Calls Today</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{mockTelecaller.callsToday}</p>
-                <p className="text-xs text-gray-400">Target: {mockTelecaller.callsTarget}</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{computedTelecaller.callsToday}</p>
+                <p className="text-xs text-gray-400">Target: {computedTelecaller.callsTarget}</p>
               </div>
               <div className="p-3 bg-cyan-100 dark:bg-cyan-900/20 rounded-lg">
                 <PhoneCall className="h-6 w-6 text-cyan-600" />
@@ -376,8 +437,8 @@ export function TelecallerPortal() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Appointments Set</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{mockTelecaller.appointmentsSet}</p>
-                <p className="text-xs text-green-600">+3 today</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{computedTelecaller.appointmentsSet}</p>
+                <p className="text-xs text-green-600">This session</p>
               </div>
               <div className="p-3 bg-green-100 dark:bg-green-900/20 rounded-lg">
                 <Calendar className="h-6 w-6 text-green-600" />
@@ -390,7 +451,7 @@ export function TelecallerPortal() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Qualified Leads</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{mockTelecaller.qualifiedLeads}</p>
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{computedTelecaller.qualifiedLeads}</p>
                 <p className="text-xs text-purple-600">Passed to SE</p>
               </div>
               <div className="p-3 bg-purple-100 dark:bg-purple-900/20 rounded-lg">
@@ -404,8 +465,8 @@ export function TelecallerPortal() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Connect Rate</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{mockTelecaller.connectRate}%</p>
-                <Progress value={mockTelecaller.connectRate} className="w-16 h-1.5 mt-1" />
+                <p className="text-2xl font-bold text-gray-900 dark:text-white">{computedTelecaller.connectRate}%</p>
+                <Progress value={computedTelecaller.connectRate} className="w-16 h-1.5 mt-1" />
               </div>
               <div className="p-3 bg-amber-100 dark:bg-amber-900/20 rounded-lg">
                 <TrendingUp className="h-6 w-6 text-amber-600" />
@@ -427,6 +488,12 @@ export function TelecallerPortal() {
 
         {/* Dashboard Tab */}
         <TabsContent value="dashboard" className="mt-6 space-y-6">
+          {/* Analytics Widgets */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <LeadScoringWidget limit={5} />
+            <NextActionsWidget limit={4} />
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Daily Call Target */}
             <Card>
@@ -439,27 +506,27 @@ export function TelecallerPortal() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-3xl font-bold text-gray-900 dark:text-white">{mockTelecaller.callsToday}</span>
-                  <span className="text-gray-500">of {mockTelecaller.callsTarget} calls</span>
+                  <span className="text-3xl font-bold text-gray-900 dark:text-white">{computedTelecaller.callsToday}</span>
+                  <span className="text-gray-500">of {computedTelecaller.callsTarget} calls</span>
                 </div>
                 <Progress value={callProgress} className="h-3" />
                 <div className="grid grid-cols-3 gap-4 pt-2">
                   <div className="text-center p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
-                    <p className="text-lg font-bold text-green-600">{Math.floor(mockTelecaller.callsToday * 0.68)}</p>
+                    <p className="text-lg font-bold text-green-600">{computedTelecaller.qualifiedLeads}</p>
                     <p className="text-xs text-gray-500">Connected</p>
                   </div>
                   <div className="text-center p-3 bg-amber-50 dark:bg-amber-900/20 rounded-lg">
-                    <p className="text-lg font-bold text-amber-600">{Math.floor(mockTelecaller.callsToday * 0.15)}</p>
+                    <p className="text-lg font-bold text-amber-600">{Math.floor(computedTelecaller.callsToday * 0.15)}</p>
                     <p className="text-xs text-gray-500">No Answer</p>
                   </div>
                   <div className="text-center p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-                    <p className="text-lg font-bold text-blue-600">{Math.floor(mockTelecaller.callsToday * 0.17)}</p>
-                    <p className="text-xs text-gray-500">Callback</p>
+                    <p className="text-lg font-bold text-blue-600">{computedTelecaller.appointmentsSet}</p>
+                    <p className="text-xs text-gray-500">Appointments</p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between pt-2 text-sm text-gray-500">
-                  <span>Avg Call Duration: {mockTelecaller.avgCallDuration}</span>
-                  <span>{mockTelecaller.callsTarget - mockTelecaller.callsToday} calls remaining</span>
+                  <span>Leads processed today</span>
+                  <span>{Math.max(0, computedTelecaller.callsTarget - computedTelecaller.callsToday)} calls remaining</span>
                 </div>
               </CardContent>
             </Card>
@@ -480,7 +547,7 @@ export function TelecallerPortal() {
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
-                  {mockCallQueue.filter(l => l.priority === 'HIGH').slice(0, 4).map((lead) => (
+                  {computedCallQueue.filter((l: any) => l.priority === 'HIGH').slice(0, 4).map((lead: any) => (
                     <div key={lead.id} className="flex items-center justify-between p-3 bg-red-50 dark:bg-red-900/10 rounded-lg border border-red-100 dark:border-red-900/30">
                       <div className="flex items-center gap-3">
                         <Avatar className="h-9 w-9 bg-red-100">
@@ -512,23 +579,25 @@ export function TelecallerPortal() {
               <CardContent>
                 <ScrollArea className="max-h-64">
                   <div className="space-y-2">
-                    {mockTodayCallLog.map((call) => (
-                      <div key={call.id} className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-800 rounded-lg">
+                    {computedCallQueue.slice(0, 5).map((lead: any, idx: number) => (
+                      <div key={lead.id} className="flex items-center justify-between p-2 bg-gray-50 dark:bg-gray-800 rounded-lg">
                         <div className="flex items-center gap-3">
-                          <div className="text-xs text-gray-500 w-16">{call.time}</div>
+                          <div className="text-xs text-gray-500 w-16">#{idx + 1}</div>
                           <div>
-                            <p className="font-medium text-sm text-gray-900 dark:text-white">{call.lead}</p>
-                            <p className="text-xs text-gray-500">{call.notes}</p>
+                            <p className="font-medium text-sm text-gray-900 dark:text-white">{lead.name}</p>
+                            <p className="text-xs text-gray-500">{lead.project}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs text-gray-500">{call.duration}</span>
-                          <Badge className={getOutcomeColor(call.outcome)} variant="outline">
-                            {call.outcome.replace('_', ' ')}
+                          <Badge className={getPriorityColor(lead.priority)} variant="outline">
+                            {lead.priority}
                           </Badge>
                         </div>
                       </div>
                     ))}
+                    {computedCallQueue.length === 0 && (
+                      <p className="text-center text-gray-500 py-4">No recent activity</p>
+                    )}
                   </div>
                 </ScrollArea>
               </CardContent>
@@ -599,7 +668,7 @@ export function TelecallerPortal() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mockCallQueue.map((lead) => (
+                  {computedCallQueue.map((lead: any) => (
                     <TableRow key={lead.id} className="border-b border-gray-100 dark:border-gray-800">
                       <TableCell>
                         <div className="flex items-center gap-3">
@@ -664,12 +733,12 @@ export function TelecallerPortal() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mockMyLeads.map((lead) => (
+                  {computedCallQueue.map((lead: any) => (
                     <TableRow key={lead.id} className="border-b border-gray-100 dark:border-gray-800">
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <Avatar className="h-8 w-8">
-                            <AvatarFallback>{lead.name.charAt(0)}</AvatarFallback>
+                            <AvatarFallback className="bg-cyan-100 text-cyan-700">{lead.name.charAt(0)}</AvatarFallback>
                           </Avatar>
                           <div>
                             <p className="font-medium text-gray-900 dark:text-white">{lead.name}</p>
@@ -679,27 +748,25 @@ export function TelecallerPortal() {
                       </TableCell>
                       <TableCell>{lead.project}</TableCell>
                       <TableCell>
-                        <Badge className={getStatusColor(lead.status)}>{lead.status.replace('_', ' ')}</Badge>
+                        <Badge className={getStatusColor(lead.status || 'NEW')}>{(lead.status || 'NEW').replace('_', ' ')}</Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">{lead.stage.replace('_', ' ')}</Badge>
+                        <Badge variant="outline">{"New".replace('_', ' ')}</Badge>
                       </TableCell>
                       <TableCell>
-                        {lead.lastCall ? formatDate(lead.lastCall) : <span className="text-gray-400">-</span>}
+                        {lead.lastCallAt ? formatDate(lead.lastCallAt) : <span className="text-gray-400">-</span>}
                       </TableCell>
                       <TableCell>
-                        {lead.callOutcome && (
-                          <Badge className={getOutcomeColor(lead.callOutcome)} variant="outline">
-                            {lead.callOutcome.replace('_', ' ')}
-                          </Badge>
-                        )}
+                        <Badge className={getPriorityColor(lead.priority)} variant="outline">
+                          {lead.priority}
+                        </Badge>
                       </TableCell>
                       <TableCell>
                         <div className="flex gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => { setSelectedLead(mockCallQueue.find(l => l.name === lead.name) || null); setCallDialogOpen(true); }}>
+                          <Button variant="ghost" size="sm" onClick={() => { setSelectedLead(lead); setCallDialogOpen(true); }}>
                             <Phone className="h-4 w-4" />
                           </Button>
-                          {lead.status === 'QUALIFIED' && (
+                          {(lead.status === 'QUALIFIED' || lead.priority === 'HIGH') && (
                             <Button variant="ghost" size="sm" onClick={() => setAppointmentDialogOpen(true)}>
                               <Calendar className="h-4 w-4" />
                             </Button>
@@ -739,42 +806,43 @@ export function TelecallerPortal() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mockAppointments.map((apt) => (
-                    <TableRow key={apt.id} className="border-b border-gray-100 dark:border-gray-800">
+                  {computedCallQueue.filter((l: any) => l.status === 'QUALIFIED' || l.priority === 'HIGH').slice(0, 5).map((lead: any) => (
+                    <TableRow key={lead.id} className="border-b border-gray-100 dark:border-gray-800">
                       <TableCell>
                         <div>
-                          <p className="font-medium text-gray-900 dark:text-white">{apt.lead}</p>
-                          <p className="text-xs text-gray-500">{apt.phone}</p>
+                          <p className="font-medium text-gray-900 dark:text-white">{lead.name}</p>
+                          <p className="text-xs text-gray-500">{lead.phone}</p>
                         </div>
                       </TableCell>
-                      <TableCell>{apt.project}</TableCell>
+                      <TableCell>{lead.project}</TableCell>
                       <TableCell>
                         <div>
-                          <p className="font-medium text-gray-900 dark:text-white">{formatDate(apt.date)}</p>
-                          <p className="text-xs text-gray-500">{apt.time}</p>
+                          <p className="font-medium text-gray-900 dark:text-white">Pending</p>
+                          <p className="text-xs text-gray-500">Schedule visit</p>
                         </div>
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <Avatar className="h-6 w-6">
-                            <AvatarFallback className="text-xs">{apt.salesExecutive.charAt(0)}</AvatarFallback>
-                          </Avatar>
-                          {apt.salesExecutive}
+                          <Badge variant="outline">Unassigned</Badge>
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Badge className={getStatusColor(apt.status)}>{apt.status}</Badge>
+                        <Badge className="bg-amber-100 text-amber-700">PENDING</Badge>
                       </TableCell>
                       <TableCell>
                         <div className="flex gap-2">
-                          {apt.status === 'PENDING' && (
-                            <Button size="sm" variant="outline">Assign SE</Button>
-                          )}
-                          <Button size="sm" variant="ghost"><Eye className="h-4 w-4" /></Button>
+                          <Button size="sm" variant="outline" onClick={() => setAppointmentDialogOpen(true)}>Schedule</Button>
                         </div>
                       </TableCell>
                     </TableRow>
                   ))}
+                  {computedCallQueue.filter((l: any) => l.status === 'QUALIFIED' || l.priority === 'HIGH').length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                        No pending appointments. Qualify leads to schedule site visits.
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </CardContent>
@@ -1010,7 +1078,7 @@ export function TelecallerPortal() {
                     <SelectValue placeholder="Choose lead" />
                   </SelectTrigger>
                   <SelectContent>
-                    {mockMyLeads.filter(l => l.status === 'QUALIFIED').map((lead) => (
+                    {computedCallQueue.filter((l: any) => l.priority === 'HIGH').map((lead: any) => (
                       <SelectItem key={lead.id} value={lead.id}>
                         {lead.name} - {lead.project}
                       </SelectItem>

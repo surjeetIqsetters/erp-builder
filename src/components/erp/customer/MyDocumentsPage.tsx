@@ -5,53 +5,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Separator } from '@/components/ui/separator';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
 import { 
-  FileText, Upload, Download, Eye, Trash2, Folder, File, CheckCircle,
-  Clock, XCircle, Search, Filter, Plus
+  FileText, Download, Eye, CheckCircle, Clock, XCircle, Search, Upload, Loader2
 } from 'lucide-react';
 import { format } from 'date-fns';
-
-// Types
-interface Document {
-  id: string;
-  name: string;
-  type: string;
-  category: string;
-  size: number;
-  status: 'VERIFIED' | 'PENDING' | 'REJECTED' | 'REQUIRED';
-  uploadedAt?: Date;
-  verifiedAt?: Date;
-  remarks?: string;
-  required?: boolean;
-}
-
-// Mock data
-const mockDocuments: Document[] = [
-  { id: '1', name: 'Booking Receipt', type: 'PDF', category: 'Booking', size: 1024000, status: 'VERIFIED', uploadedAt: new Date('2024-01-16'), verifiedAt: new Date('2024-01-16') },
-  { id: '2', name: 'Agreement Copy - Sale Deed', type: 'PDF', category: 'Legal', size: 2048000, status: 'VERIFIED', uploadedAt: new Date('2024-02-20'), verifiedAt: new Date('2024-02-21') },
-  { id: '3', name: 'Payment Receipt - Booking', type: 'PDF', category: 'Finance', size: 512000, status: 'VERIFIED', uploadedAt: new Date('2024-01-15'), verifiedAt: new Date('2024-01-15') },
-  { id: '4', name: 'Payment Receipt - Installment 1', type: 'PDF', category: 'Finance', size: 512000, status: 'VERIFIED', uploadedAt: new Date('2024-02-15'), verifiedAt: new Date('2024-02-15') },
-  { id: '5', name: 'Payment Receipt - Installment 2', type: 'PDF', category: 'Finance', size: 512000, status: 'VERIFIED', uploadedAt: new Date('2024-03-20'), verifiedAt: new Date('2024-03-20') },
-  { id: '6', name: 'Allotment Letter', type: 'PDF', category: 'Booking', size: 307200, status: 'VERIFIED', uploadedAt: new Date('2024-01-20'), verifiedAt: new Date('2024-01-20') },
-  { id: '7', name: 'Possession Letter', type: 'PDF', category: 'Legal', size: 256000, status: 'REQUIRED', required: true },
-  { id: '8', name: 'NOC from Bank', type: 'PDF', category: 'Legal', size: 0, status: 'PENDING', uploadedAt: new Date('2024-03-25'), remarks: 'Document under verification' },
-];
-
-const requiredDocuments = [
-  { name: 'PAN Card', status: 'uploaded' },
-  { name: 'Aadhaar Card', status: 'uploaded' },
-  { name: 'Passport Photo', status: 'uploaded' },
-  { name: 'Address Proof', status: 'uploaded' },
-  { name: 'Income Proof', status: 'uploaded' },
-  { name: 'Bank Statement', status: 'required' },
-];
+import { useDataFetch } from '@/hooks/use-erp-api';
 
 const formatFileSize = (bytes: number) => {
-  if (bytes === 0) return '0 Bytes';
+  if (!bytes || bytes === 0) return '0 Bytes';
   const k = 1024;
   const sizes = ['Bytes', 'KB', 'MB', 'GB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
@@ -59,22 +22,25 @@ const formatFileSize = (bytes: number) => {
 };
 
 export default function MyDocumentsPage() {
-  const [documents] = useState<Document[]>(mockDocuments);
+  const { data: documentsData, isLoading } = useDataFetch<{ documents: any[] }>({
+    endpoint: '/customers/documents',
+  });
+
+  const documents = documentsData?.documents || [];
   const [searchTerm, setSearchTerm] = useState('');
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
-  const [selectedDoc, setSelectedDoc] = useState<Document | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<any | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
 
-  const filteredDocuments = documents.filter(doc =>
-    doc.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    doc.category.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredDocuments = documents.filter((doc: any) =>
+    doc.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    doc.type?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const stats = {
     total: documents.length,
-    verified: documents.filter(d => d.status === 'VERIFIED').length,
-    pending: documents.filter(d => d.status === 'PENDING').length,
-    required: documents.filter(d => d.status === 'REQUIRED').length,
+    verified: documents.filter((d: any) => d.status === 'VERIFIED').length,
+    pending: documents.filter((d: any) => d.status === 'PENDING').length,
+    required: documents.filter((d: any) => d.status === 'REQUIRED' || d.status === 'REJECTED').length,
   };
 
   const getStatusColor = (status: string) => {
@@ -82,20 +48,38 @@ export default function MyDocumentsPage() {
       case 'VERIFIED': return 'bg-green-100 text-green-800';
       case 'PENDING': return 'bg-yellow-100 text-yellow-800';
       case 'REJECTED': return 'bg-red-100 text-red-800';
-      case 'REQUIRED': return 'bg-blue-100 text-blue-800';
+      case 'REQUIRED': return 'bg-orange-100 text-orange-800';
       default: return 'bg-gray-100 text-gray-800';
     }
   };
 
-  const getCategoryColor = (category: string) => {
-    switch (category) {
-      case 'Booking': return 'bg-blue-100 text-blue-800';
-      case 'Legal': return 'bg-purple-100 text-purple-800';
-      case 'Finance': return 'bg-green-100 text-green-800';
-      case 'KYC': return 'bg-orange-100 text-orange-800';
-      default: return 'bg-gray-100 text-gray-800';
+  const getStatusIcon = (status: string) => {
+    switch (status) {
+      case 'VERIFIED': return <CheckCircle className="h-4 w-4 text-green-500" />;
+      case 'PENDING': return <Clock className="h-4 w-4 text-yellow-500" />;
+      case 'REJECTED': return <XCircle className="h-4 w-4 text-red-500" />;
+      case 'REQUIRED': return <Clock className="h-4 w-4 text-orange-500" />;
+      default: return <FileText className="h-4 w-4 text-gray-500" />;
     }
   };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Card key={i}>
+              <CardContent className="p-4">
+                <Skeleton className="h-4 w-24 mb-2" />
+                <Skeleton className="h-8 w-16" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -103,219 +87,195 @@ export default function MyDocumentsPage() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">My Documents</h1>
-          <p className="text-gray-500">Access and manage your documents</p>
+          <p className="text-gray-500">View and manage your documents</p>
         </div>
-        <Dialog open={isUploadOpen} onOpenChange={setIsUploadOpen}>
-          <DialogTrigger asChild>
-            <Button>
-              <Upload className="h-4 w-4 mr-2" />
-              Upload Document
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Upload Document</DialogTitle>
-              <DialogDescription>Upload a new document</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label>Document Type</Label>
-                <select className="w-full border rounded-md p-2">
-                  <option>Bank Statement</option>
-                  <option>NOC from Bank</option>
-                  <option>Other</option>
-                </select>
-              </div>
-              <div className="border-2 border-dashed rounded-lg p-8 text-center">
-                <Upload className="h-8 w-8 mx-auto mb-2 text-gray-400" />
-                <p className="text-sm text-gray-500">Click to upload or drag and drop</p>
-                <p className="text-xs text-gray-400">PDF, JPG, PNG up to 10MB</p>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsUploadOpen(false)}>Cancel</Button>
-              <Button onClick={() => setIsUploadOpen(false)}>Upload</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <Button>
+          <Upload className="h-4 w-4 mr-2" />
+          Upload Document
+        </Button>
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardContent className="p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-blue-100 rounded-lg">
+                <FileText className="h-5 w-5 text-blue-600" />
+              </div>
               <div>
-                <p className="text-sm text-muted-foreground">Total Documents</p>
+                <p className="text-sm text-muted-foreground">Total</p>
                 <p className="text-2xl font-bold">{stats.total}</p>
               </div>
-              <Folder className="h-8 w-8 text-gray-400" />
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-green-100 rounded-lg">
+                <CheckCircle className="h-5 w-5 text-green-600" />
+              </div>
               <div>
                 <p className="text-sm text-muted-foreground">Verified</p>
-                <p className="text-2xl font-bold text-green-600">{stats.verified}</p>
+                <p className="text-2xl font-bold">{stats.verified}</p>
               </div>
-              <CheckCircle className="h-8 w-8 text-green-400" />
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-yellow-100 rounded-lg">
+                <Clock className="h-5 w-5 text-yellow-600" />
+              </div>
               <div>
                 <p className="text-sm text-muted-foreground">Pending</p>
-                <p className="text-2xl font-bold text-yellow-600">{stats.pending}</p>
+                <p className="text-2xl font-bold">{stats.pending}</p>
               </div>
-              <Clock className="h-8 w-8 text-yellow-400" />
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-red-100 rounded-lg">
+                <XCircle className="h-5 w-5 text-red-600" />
+              </div>
               <div>
                 <p className="text-sm text-muted-foreground">Required</p>
-                <p className="text-2xl font-bold text-blue-600">{stats.required}</p>
+                <p className="text-2xl font-bold">{stats.required}</p>
               </div>
-              <FileText className="h-8 w-8 text-blue-400" />
             </div>
           </CardContent>
         </Card>
       </div>
-
-      {/* Required Documents Alert */}
-      {stats.required > 0 && (
-        <Card className="border-blue-200 bg-blue-50">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <FileText className="h-6 w-6 text-blue-600" />
-              <div className="flex-1">
-                <p className="font-medium text-blue-800">Required Documents Pending</p>
-                <p className="text-sm text-blue-600">Please upload the required documents to complete your file</p>
-              </div>
-              <Button variant="outline" size="sm">
-                View Required
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {/* Search */}
       <Card>
         <CardContent className="p-4">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search documents..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10"
+              className="pl-9"
             />
           </div>
         </CardContent>
       </Card>
 
-      {/* Documents Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredDocuments.map((doc) => (
-          <Card key={doc.id} className="hover:shadow-md transition-shadow cursor-pointer"
-            onClick={() => { setSelectedDoc(doc); setIsDetailOpen(true); }}>
-            <CardContent className="p-4">
-              <div className="flex items-start gap-3">
-                <div className="p-2 bg-muted rounded">
-                  <FileText className="h-6 w-6 text-gray-600" />
+      {/* Documents List */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Documents</CardTitle>
+          <CardDescription>{filteredDocuments.length} document(s) found</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {filteredDocuments.length === 0 ? (
+            <div className="text-center py-12">
+              <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+              <h3 className="text-lg font-medium">No documents found</h3>
+              <p className="text-muted-foreground">Upload your first document to get started.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredDocuments.map((doc: any) => (
+                <div key={doc.id} className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50 transition-colors">
+                  <div className="flex items-center gap-4">
+                    <div className="p-2 bg-muted rounded-lg">
+                      <FileText className="h-5 w-5 text-muted-foreground" />
+                    </div>
+                    <div>
+                      <p className="font-medium">{doc.name}</p>
+                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                        <span>{doc.type || 'Document'}</span>
+                        <span>•</span>
+                        <span>{doc.size ? formatFileSize(doc.size) : 'N/A'}</span>
+                        <span>•</span>
+                        <span>{doc.createdAt ? format(new Date(doc.createdAt), 'dd MMM yyyy') : 'N/A'}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Badge className={getStatusColor(doc.status)}>
+                      <span className="flex items-center gap-1">
+                        {getStatusIcon(doc.status)}
+                        {doc.status}
+                      </span>
+                    </Badge>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setSelectedDoc(doc);
+                          setIsDetailOpen(true);
+                        }}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                      {doc.status === 'VERIFIED' && (
+                        <Button variant="ghost" size="sm">
+                          <Download className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-medium truncate">{doc.name}</p>
-                  <p className="text-sm text-muted-foreground">{doc.size > 0 ? formatFileSize(doc.size) : 'Not uploaded'}</p>
-                </div>
-                <Badge className={getStatusColor(doc.status)}>
-                  {doc.status}
-                </Badge>
-              </div>
-              <div className="mt-3 flex items-center justify-between">
-                <Badge variant="outline" className={getCategoryColor(doc.category)}>
-                  {doc.category}
-                </Badge>
-                {doc.uploadedAt && (
-                  <span className="text-xs text-muted-foreground">
-                    {format(doc.uploadedAt, 'dd MMM yyyy')}
-                  </span>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Document Detail Dialog */}
       <Dialog open={isDetailOpen} onOpenChange={setIsDetailOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Document Details</DialogTitle>
+            <DialogDescription>{selectedDoc?.name}</DialogDescription>
           </DialogHeader>
           {selectedDoc && (
             <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="p-3 bg-muted rounded-lg">
-                  <FileText className="h-8 w-8 text-gray-600" />
-                </div>
-                <div>
-                  <p className="font-semibold">{selectedDoc.name}</p>
-                  <p className="text-sm text-muted-foreground">{selectedDoc.size > 0 ? formatFileSize(selectedDoc.size) : 'Not uploaded'}</p>
-                </div>
-              </div>
-              
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <p className="text-sm text-muted-foreground">Category</p>
-                  <Badge className={getCategoryColor(selectedDoc.category)}>{selectedDoc.category}</Badge>
+                  <p className="text-sm text-muted-foreground">Type</p>
+                  <p className="font-medium">{selectedDoc.type || 'N/A'}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Size</p>
+                  <p className="font-medium">{selectedDoc.size ? formatFileSize(selectedDoc.size) : 'N/A'}</p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Status</p>
                   <Badge className={getStatusColor(selectedDoc.status)}>{selectedDoc.status}</Badge>
                 </div>
-              </div>
-
-              {selectedDoc.uploadedAt && (
                 <div>
                   <p className="text-sm text-muted-foreground">Uploaded</p>
-                  <p className="font-medium">{format(selectedDoc.uploadedAt, 'dd MMMM yyyy')}</p>
+                  <p className="font-medium">
+                    {selectedDoc.createdAt ? format(new Date(selectedDoc.createdAt), 'dd MMM yyyy') : 'N/A'}
+                  </p>
                 </div>
-              )}
-
+              </div>
               {selectedDoc.remarks && (
                 <div>
                   <p className="text-sm text-muted-foreground">Remarks</p>
-                  <p className="text-sm bg-muted p-2 rounded">{selectedDoc.remarks}</p>
+                  <p className="font-medium">{selectedDoc.remarks}</p>
                 </div>
               )}
-
-              {selectedDoc.status !== 'REQUIRED' && (
-                <div className="flex gap-2">
-                  <Button className="flex-1" variant="outline">
-                    <Eye className="h-4 w-4 mr-2" />
-                    View
-                  </Button>
+              <div className="flex gap-2">
+                {selectedDoc.status === 'VERIFIED' && (
                   <Button className="flex-1">
                     <Download className="h-4 w-4 mr-2" />
                     Download
                   </Button>
-                </div>
-              )}
-
-              {selectedDoc.status === 'REQUIRED' && (
-                <Button className="w-full">
-                  <Upload className="h-4 w-4 mr-2" />
-                  Upload Document
+                )}
+                <Button variant="outline" className="flex-1" onClick={() => setIsDetailOpen(false)}>
+                  Close
                 </Button>
-              )}
+              </div>
             </div>
           )}
         </DialogContent>

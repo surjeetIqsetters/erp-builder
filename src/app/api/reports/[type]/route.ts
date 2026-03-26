@@ -68,6 +68,24 @@ export async function GET(
         report = await reportService.getDashboardStats(projectId);
         break;
       
+      case 'aging':
+        report = await reportService.getAgingReport({
+          asOfDate: searchParams.get('asOfDate') ? new Date(searchParams.get('asOfDate')!) : undefined,
+          projectId,
+          customerId: searchParams.get('customerId') || undefined,
+          includeDetails: searchParams.get('includeDetails') === 'true',
+        });
+        break;
+      
+      case 'collection-summary':
+        report = await reportService.getCollectionSummary({
+          period: (searchParams.get('period') as 'daily' | 'weekly' | 'monthly' | 'quarterly') || 'monthly',
+          dateFrom: new Date(searchParams.get('dateFrom') || new Date().toISOString()),
+          dateTo: new Date(searchParams.get('dateTo') || new Date().toISOString()),
+          projectId,
+        });
+        break;
+      
       default:
         throw new ValidationError(`Unknown report type: ${type}`);
     }

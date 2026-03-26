@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,7 @@ import {
   Plus, Eye, Edit, Send, Download, Upload, Search, Filter,
   ChevronRight, Calendar, User, Building2, MessageSquare,
   ClipboardList, FileSignature, Shield, AlertTriangle, Trash2,
-  MoreVertical, Briefcase, Save
+  MoreVertical, Briefcase, Save, Loader2
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -28,6 +28,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useAgreements, useKYCTasks } from '@/hooks/use-erp-api';
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -434,7 +435,25 @@ export function LegalExecutivePortal() {
   const [selectedDocument, setSelectedDocument] = useState<typeof mockDocumentQueue[0] | null>(null);
   const [documentDetailOpen, setDocumentDetailOpen] = useState(false);
 
+  // Fetch real data from APIs
+  const { data: agreementsData, isLoading: agreementsLoading } = useAgreements({ limit: 20 });
+  const { data: kycData, isLoading: kycLoading } = useKYCTasks({ limit: 20 });
+
+  // Use real data when available, otherwise fallback to mock data
+  const agreements = agreementsData?.agreements || mockAgreements;
+  const kycTasks = kycData?.tasks || mockKYCTasks;
+
   const unreadNotifications = mockNotifications.filter(n => !n.read);
+  const isLoading = agreementsLoading || kycLoading;
+
+  // Show loading only on initial load
+  if (isLoading && agreements.length === 0) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

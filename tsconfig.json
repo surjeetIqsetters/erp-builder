@@ -23,10 +23,10 @@
         "name": "next"
       }
     ],
-    "paths": {
-      "@/*": [
-        "./src/*"
-      ]
+   "paths": {
+  "@/*": ["./src/*"],
+  "@gym/shared-types": ["../../packages/shared-types/src"]
+      
     }
   },
   "include": [

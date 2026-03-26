@@ -55,6 +55,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useToast } from '@/hooks/use-toast';
+import { useKYCTasks } from '@/hooks/use-erp-api';
+import { Loader2 } from 'lucide-react';
 import {
   Search,
   Upload,
@@ -1071,25 +1073,59 @@ export default function KYCManagement() {
   const [verificationDialogOpen, setVerificationDialogOpen] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<KYCDocument | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>();
+  const [useRealData, setUseRealData] = useState(false);
   const { toast } = useToast();
 
+  // Fetch real data from API
+  const { data: kycData, isLoading, refetch: refetchKYC } = useKYCTasks({ limit: 50 });
+
+  // Use real data when available
+  const customers = useRealData && kycData?.tasks 
+    ? kycData.tasks.map((t: { id: string; customerName?: string; status: string; documents?: unknown[] }) => ({
+        customerId: t.id,
+        customerName: t.customerName || 'Customer',
+        overallStatus: t.status,
+        documents: t.documents || [],
+      }))
+    : mockKYCCustomers;
+
+  const documents = useRealData && kycData?.tasks
+    ? kycData.tasks.flatMap((t: { id: string; customerName?: string; status: string }) => [])
+    : mockDocuments;
+
+  // Enable real data when API has loaded
+  React.useEffect(() => {
+    if (kycData) {
+      setUseRealData(true);
+    }
+  }, [kycData]);
+
   const filteredCustomers = useMemo(() => {
-    return mockKYCCustomers.filter(customer => {
+    return customers.filter((customer: { customerName: string; customerId: string; overallStatus: string }) => {
       const matchesSearch = customer.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         customer.customerId.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesStatus = statusFilter === 'all' || customer.overallStatus === statusFilter;
       return matchesSearch && matchesStatus;
     });
-  }, [searchQuery, statusFilter]);
+  }, [customers, searchQuery, statusFilter]);
 
   const filteredDocuments = useMemo(() => {
-    return mockDocuments.filter(doc => {
+    return documents.filter((doc: { customerName: string; documentNumber: string; status: string }) => {
       const matchesSearch = doc.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         doc.documentNumber.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesStatus = statusFilter === 'all' || doc.status === statusFilter;
       return matchesSearch && matchesStatus;
     });
-  }, [searchQuery, statusFilter]);
+  }, [documents, searchQuery, statusFilter]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const handleUpload = (document: Partial<KYCDocument>) => {
     console.log('Uploading document:', document);

@@ -1254,6 +1254,308 @@ export class ReportService {
 
     return alerts;
   }
+
+  // ============================================
+  // AGING REPORT
+  // ============================================
+
+  /**
+   * Get aging report
+   */
+  async getAgingReport(query: {
+    asOfDate?: Date;
+    projectId?: string;
+    customerId?: string;
+    includeDetails?: boolean;
+  }): Promise<{
+    summary: {
+      totalOutstanding: number;
+      totalCollected: number;
+      collectionRate: number;
+    };
+    buckets: {
+      current: { count: number; amount: number };
+      days1to30: { count: number; amount: number; customers: any[] };
+      days31to60: { count: number; amount: number; customers: any[] };
+      days61to90: { count: number; amount: number; customers: any[] };
+      days91to120: { count: number; amount: number; customers: any[] };
+      days120plus: { count: number; amount: number; customers: any[] };
+    };
+    details?: any[];
+  }> {
+    const cacheKey = `aging:${JSON.stringify(query)}`;
+
+    return cache.memoize(cacheKey, async () => {
+      const asOfDate = query.asOfDate || new Date();
+      const where: Record<string, unknown> = {
+        dueDate: { lte: asOfDate },
+        status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] },
+      };
+
+      if (query.projectId) {
+        where.booking = { projectId: query.projectId };
+      }
+      if (query.customerId) {
+        where.booking = { ...where.booking as Record<string, unknown>, customerId: query.customerId };
+      }
+
+      // Get all pending payments
+      const payments = await db.payment.findMany({
+        where,
+        include: {
+          booking: {
+            include: {
+              customer: { select: { id: true, name: true, phone: true, email: true } },
+              property: { select: { unitNumber: true, configuration: true } },
+            },
+          },
+        },
+        orderBy: { dueDate: 'asc' },
+      });
+
+      // Calculate days overdue for each payment
+      const paymentsWithAge = payments.map(p => {
+        const dueDate = new Date(p.dueDate);
+        const daysOverdue = Math.floor((asOfDate.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
+        const outstandingAmount = (p.dueAmount || 0) - (p.paidAmount || 0);
+        return {
+          ...p,
+          daysOverdue: Math.max(0, daysOverdue),
+          outstandingAmount,
+        };
+      });
+
+      // Aggregate into buckets
+      const bucketData = {
+        current: { count: 0, amount: 0, customerMap: new Map<string, AgingCustomer>() },
+        days1to30: { count: 0, amount: 0, customerMap: new Map<string, AgingCustomer>() },
+        days31to60: { count: 0, amount: 0, customerMap: new Map<string, AgingCustomer>() },
+        days61to90: { count: 0, amount: 0, customerMap: new Map<string, AgingCustomer>() },
+        days91to120: { count: 0, amount: 0, customerMap: new Map<string, AgingCustomer>() },
+        days120plus: { count: 0, amount: 0, customerMap: new Map<string, AgingCustomer>() },
+      };
+
+      const details: AgingDetail[] = [];
+
+      for (const p of paymentsWithAge) {
+        const customer = p.booking?.customer;
+        if (!customer) continue;
+
+        let bucket: keyof typeof bucketData;
+        if (p.daysOverdue === 0) {
+          bucket = 'current';
+        } else if (p.daysOverdue <= 30) {
+          bucket = 'days1to30';
+        } else if (p.daysOverdue <= 60) {
+          bucket = 'days31to60';
+        } else if (p.daysOverdue <= 90) {
+          bucket = 'days61to90';
+        } else if (p.daysOverdue <= 120) {
+          bucket = 'days91to120';
+        } else {
+          bucket = 'days120plus';
+        }
+
+        bucketData[bucket].count++;
+        bucketData[bucket].amount += p.outstandingAmount;
+
+        // Aggregate by customer
+        const existing = bucketData[bucket].customerMap.get(customer.id);
+        if (existing) {
+          existing.totalDue += p.outstandingAmount;
+          existing.paymentCount++;
+          if (new Date(p.dueDate) < new Date(existing.oldestDueDate)) {
+            existing.oldestDueDate = p.dueDate.toISOString();
+          }
+        } else {
+          bucketData[bucket].customerMap.set(customer.id, {
+            customerId: customer.id,
+            customerName: customer.name,
+            phone: customer.phone || '',
+            email: customer.email || '',
+            totalDue: p.outstandingAmount,
+            oldestDueDate: p.dueDate.toISOString(),
+            paymentCount: 1,
+          });
+        }
+
+        // Add to details if requested
+        if (query.includeDetails) {
+          details.push({
+            customerId: customer.id,
+            paymentId: p.id,
+            paymentType: p.paymentType,
+            amount: p.outstandingAmount,
+            dueDate: p.dueDate.toISOString(),
+            daysOverdue: p.daysOverdue,
+            status: p.status as 'pending' | 'overdue' | 'partial',
+            bookingId: p.bookingId,
+            propertyName: p.booking?.property
+              ? `${p.booking.property.configuration} - Unit ${p.booking.property.unitNumber}`
+              : 'N/A',
+          });
+        }
+      }
+
+      // Get totals
+      const [totalOutstanding, totalCollected] = await Promise.all([
+        db.payment.aggregate({
+          where: { status: { in: ['PENDING', 'PARTIAL', 'OVERDUE'] } },
+          _sum: { outstandingAmount: true },
+        }),
+        db.payment.aggregate({
+          where: { status: 'PAID' },
+          _sum: { paidAmount: true },
+        }),
+      ]);
+
+      const outstanding = totalOutstanding._sum.outstandingAmount || 0;
+      const collected = totalCollected._sum.paidAmount || 0;
+      const total = outstanding + collected;
+
+      return {
+        summary: {
+          totalOutstanding: outstanding,
+          totalCollected: collected,
+          collectionRate: total > 0 ? (collected / total) * 100 : 0,
+        },
+        buckets: {
+          current: { count: bucketData.current.count, amount: bucketData.current.amount },
+          days1to30: { count: bucketData.days1to30.count, amount: bucketData.days1to30.amount, customers: Array.from(bucketData.days1to30.customerMap.values()) },
+          days31to60: { count: bucketData.days31to60.count, amount: bucketData.days31to60.amount, customers: Array.from(bucketData.days31to60.customerMap.values()) },
+          days61to90: { count: bucketData.days61to90.count, amount: bucketData.days61to90.amount, customers: Array.from(bucketData.days61to90.customerMap.values()) },
+          days91to120: { count: bucketData.days91to120.count, amount: bucketData.days91to120.amount, customers: Array.from(bucketData.days91to120.customerMap.values()) },
+          days120plus: { count: bucketData.days120plus.count, amount: bucketData.days120plus.amount, customers: Array.from(bucketData.days120plus.customerMap.values()) },
+        },
+        details: query.includeDetails ? details : undefined,
+      };
+    }, this.defaultCacheTTL);
+  }
+
+  /**
+   * Get collection summary
+   */
+  async getCollectionSummary(query: CollectionSummaryQuery): Promise<CollectionSummary> {
+    const cacheKey = `collection:${JSON.stringify(query)}`;
+
+    return cache.memoize(cacheKey, async () => {
+      const where: Record<string, unknown> = {
+        dueDate: {
+          gte: query.dateFrom,
+          lte: query.dateTo,
+        },
+      };
+
+      if (query.projectId) {
+        where.booking = { projectId: query.projectId };
+      }
+
+      // Get all payments in period
+      const payments = await db.payment.findMany({
+        where,
+        select: {
+          paymentType: true,
+          dueAmount: true,
+          paidAmount: true,
+          status: true,
+          dueDate: true,
+        },
+      });
+
+      // Aggregate by payment type
+      const byPaymentTypeMap = new Map<string, { due: number; collected: number }>();
+      let totalDue = 0;
+      let totalCollected = 0;
+
+      for (const p of payments) {
+        const due = p.dueAmount || 0;
+        const collected = p.status === 'PAID' ? (p.paidAmount || 0) : 0;
+
+        totalDue += due;
+        totalCollected += collected;
+
+        const existing = byPaymentTypeMap.get(p.paymentType) || { due: 0, collected: 0 };
+        existing.due += due;
+        existing.collected += collected;
+        byPaymentTypeMap.set(p.paymentType, existing);
+      }
+
+      const byPaymentType = Array.from(byPaymentTypeMap.entries()).map(([type, data]) => ({
+        paymentType: type,
+        due: data.due,
+        collected: data.collected,
+      }));
+
+      // Generate trend data
+      const trend: { date: string; due: number; collected: number }[] = [];
+      const currentDate = new Date(query.dateFrom);
+      const endDate = new Date(query.dateTo);
+
+      while (currentDate <= endDate) {
+        let periodStart: Date;
+        let periodEnd: Date;
+        let dateLabel: string;
+
+        switch (query.period) {
+          case 'daily':
+            periodStart = new Date(currentDate);
+            periodStart.setHours(0, 0, 0, 0);
+            periodEnd = new Date(currentDate);
+            periodEnd.setHours(23, 59, 59, 999);
+            dateLabel = periodStart.toISOString().split('T')[0];
+            currentDate.setDate(currentDate.getDate() + 1);
+            break;
+          case 'weekly':
+            periodStart = new Date(currentDate);
+            periodStart.setHours(0, 0, 0, 0);
+            periodEnd = new Date(currentDate);
+            periodEnd.setDate(periodEnd.getDate() + 6);
+            periodEnd.setHours(23, 59, 59, 999);
+            dateLabel = periodStart.toISOString().split('T')[0];
+            currentDate.setDate(currentDate.getDate() + 7);
+            break;
+          case 'monthly':
+            periodStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+            periodEnd = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0, 23, 59, 59);
+            dateLabel = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}`;
+            currentDate.setMonth(currentDate.getMonth() + 1);
+            break;
+          case 'quarterly':
+            const quarter = Math.floor(currentDate.getMonth() / 3);
+            periodStart = new Date(currentDate.getFullYear(), quarter * 3, 1);
+            periodEnd = new Date(currentDate.getFullYear(), (quarter + 1) * 3, 0, 23, 59, 59);
+            dateLabel = `${currentDate.getFullYear()}-Q${quarter + 1}`;
+            currentDate.setMonth(currentDate.getMonth() + 3);
+            break;
+          default:
+            continue;
+        }
+
+        if (periodStart > endDate) break;
+
+        const periodPayments = payments.filter(p => {
+          const dueDate = new Date(p.dueDate);
+          return dueDate >= periodStart && dueDate <= periodEnd;
+        });
+
+        const periodDue = periodPayments.reduce((sum, p) => sum + (p.dueAmount || 0), 0);
+        const periodCollected = periodPayments
+          .filter(p => p.status === 'PAID')
+          .reduce((sum, p) => sum + (p.paidAmount || 0), 0);
+
+        trend.push({ date: dateLabel, due: periodDue, collected: periodCollected });
+      }
+
+      return {
+        period: query.period,
+        totalDue,
+        totalCollected,
+        collectionRate: totalDue > 0 ? (totalCollected / totalDue) * 100 : 0,
+        byPaymentType,
+        trend,
+      };
+    }, this.defaultCacheTTL);
+  }
 }
 
 // ============================================

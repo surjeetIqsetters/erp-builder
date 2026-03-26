@@ -17,8 +17,9 @@ import {
   FileText, CreditCard, Clock, CheckCircle, AlertTriangle, IndianRupee,
   Building2, Receipt, RefreshCw, Plus, Eye, Send, Printer, Download,
   Calendar, User, TrendingUp, Bell, ArrowRight, XCircle, Check,
-  DollarSign, PieChart, BarChart3, Wallet, ArrowUpRight, Settings
+  DollarSign, PieChart, BarChart3, Wallet, ArrowUpRight, Settings, Loader2
 } from 'lucide-react';
+import { usePayments, useOverdueAccounts, useCollectionSummary } from '@/hooks/use-erp-api';
 
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
 
@@ -123,12 +124,40 @@ export function AccountantPortal() {
   const [selectedInvoice, setSelectedInvoice] = useState<typeof mockInvoices[0] | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<typeof mockPayments[0] | null>(null);
   const [selectedReconciliation, setSelectedReconciliation] = useState<typeof mockReconciliationItems[0] | null>(null);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: paymentsData, isLoading: paymentsLoading } = usePayments({ limit: 50 });
+  const { data: overdueData, isLoading: overdueLoading } = useOverdueAccounts({ limit: 20 });
+  const { data: collectionData, isLoading: collectionLoading } = useCollectionSummary({ period: 'month' });
+
+  const isLoading = paymentsLoading || overdueLoading || collectionLoading;
+
+  // Enable real data when APIs have loaded
+  React.useEffect(() => {
+    if (paymentsData || overdueData || collectionData) {
+      setUseRealData(true);
+    }
+  }, [paymentsData, overdueData, collectionData]);
 
   // Quick stats calculation
   const invoicesGenerated = mockInvoices.filter(inv => inv.status === 'PAID').length + mockInvoices.filter(inv => inv.status === 'PARTIAL').length;
-  const paymentsRecorded = mockPayments.filter(p => p.status === 'RECORDED').length;
-  const pendingInvoices = mockInvoices.filter(inv => inv.status === 'PENDING' || inv.status === 'OVERDUE').length;
+  const paymentsRecorded = useRealData && paymentsData?.payments 
+    ? paymentsData.payments.filter((p: { status: string }) => p.status === 'PAID' || p.status === 'RECORDED').length 
+    : mockPayments.filter(p => p.status === 'RECORDED').length;
+  const pendingInvoices = useRealData && paymentsData?.payments
+    ? paymentsData.payments.filter((p: { status: string }) => p.status === 'PENDING' || p.status === 'OVERDUE').length
+    : mockInvoices.filter(inv => inv.status === 'PENDING' || inv.status === 'OVERDUE').length;
   const reconciliationRate = mockTallySync.reconciliationRate;
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {

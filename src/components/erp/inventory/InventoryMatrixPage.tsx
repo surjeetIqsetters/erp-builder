@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import FloorPlanViewerComponent from './FloorPlanViewer';
+import { useInventory, useProjects } from '@/hooks/use-erp-api';
 
 // Types
 interface Project {
@@ -215,8 +216,8 @@ export function InventoryMatrixPage() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [towers, setTowers] = useState<Tower[]>([]);
   const [properties, setProperties] = useState<Property[]>([]);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
   
   // Selections
   const [selectedProject, setSelectedProject] = useState<string>('');
@@ -230,26 +231,59 @@ export function InventoryMatrixPage() {
   const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
-  
-  // Mock data for status history and documents
-  const [statusHistory] = useState<StatusHistory[]>([
+
+  // Mock data for status history and documents (static, no state needed)
+  const statusHistory: StatusHistory[] = [
     { id: '1', status: 'BOOKED', previousStatus: 'AVAILABLE', changedBy: 'John Sales', changedAt: '2024-01-15', reason: 'Customer booking confirmed' },
     { id: '2', status: 'AVAILABLE', previousStatus: 'ON_HOLD', changedBy: 'Admin', changedAt: '2024-01-10', reason: 'Hold released' },
     { id: '3', status: 'ON_HOLD', previousStatus: 'AVAILABLE', changedBy: 'Jane Agent', changedAt: '2024-01-05', reason: 'Customer interested' },
-  ]);
+  ];
 
-  const [documents] = useState<Document[]>([
+  const documents: Document[] = [
     { id: '1', name: 'Floor Plan - Type A', type: 'floor_plan', uploadedAt: '2024-01-01', size: 2.5 },
     { id: '2', name: 'Agreement Draft', type: 'agreement', uploadedAt: '2024-01-15', size: 1.2 },
-  ]);
+  ];
 
   // Real-time indicator
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
+
+  // Fetch real data from APIs
+  const { data: projectsData, isLoading: projectsLoading } = useProjects();
+  const { data: inventoryData, isLoading: inventoryLoading } = useInventory({
+    projectId: selectedProject || undefined,
+    status: filterStatus !== 'all' ? filterStatus : undefined,
+    limit: 200
+  });
+
+  const loading = projectsLoading || inventoryLoading;
+
+  // Update data when API loads
+  useEffect(() => {
+    if (projectsData?.projects) {
+      setProjects(projectsData.projects);
+      if (projectsData.projects.length > 0 && !selectedProject) {
+        setSelectedProject(projectsData.projects[0].id);
+      }
+    }
+    if (inventoryData?.properties) {
+      setProperties(inventoryData.properties);
+      setUseRealData(true);
+    }
+  }, [projectsData, inventoryData]);
 
   // Fetch projects on mount
   useEffect(() => {
     fetchProjects();
   }, []);
+
+  // Show loading only on initial load
+  if (loading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   // Fetch towers when project changes
   useEffect(() => {
@@ -271,7 +305,7 @@ export function InventoryMatrixPage() {
   // Fetch functions
   const fetchProjects = async () => {
     try {
-      const response = await fetch('/api/v1/crud?model=project');
+      const response = await fetch('/api/v1/crud?module=projects');
       const data = await response.json();
       if (data.success) {
         setProjects(data.data || []);

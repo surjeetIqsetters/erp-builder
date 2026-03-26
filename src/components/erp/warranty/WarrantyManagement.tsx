@@ -20,8 +20,9 @@ import {
   Shield, Search, Plus, Filter, MoreHorizontal, Eye, Edit, Trash2,
   Phone, Mail, AlertTriangle, CheckCircle, Clock, FileCheck, Calendar,
   TrendingUp, User, Building, RefreshCw, FileText, AlertCircle,
-  Upload, Download, XCircle, Wrench, Home
+  Upload, Download, XCircle, Wrench, Home, Loader2
 } from 'lucide-react';
+import { useWarranties } from '@/hooks/use-erp-api';
 
 // Utility for class merging
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
@@ -76,9 +77,34 @@ export default function WarrantyManagement() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('warranties');
+  const [warranties, setWarranties] = useState(mockWarranties);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: warrantiesData, isLoading } = useWarranties({
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    limit: 50
+  });
+
+  // Update data when API loads
+  React.useEffect(() => {
+    if (warrantiesData?.warranties) {
+      setWarranties(warrantiesData.warranties);
+      setUseRealData(true);
+    }
+  }, [warrantiesData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   // Filter warranties
-  const filteredWarranties = mockWarranties.filter(warranty => {
+  const filteredWarranties = warranties.filter((warranty: { unit: string; customer: string; id: string; status: string }) => {
     const matchesSearch = warranty.unit.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           warranty.customer.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           warranty.id.toLowerCase().includes(searchQuery.toLowerCase());

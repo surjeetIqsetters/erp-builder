@@ -33,6 +33,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
+import { useHandovers } from '@/hooks/use-erp-api';
 
 // ============================================
 // TYPES & INTERFACES
@@ -546,6 +548,29 @@ export function HandoverManagement() {
     status: 'all',
     search: '',
   });
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: handoversData, isLoading } = useHandovers({
+    status: filters.status !== 'all' ? filters.status : undefined,
+    limit: 50
+  });
+
+  // Update data when API loads
+  useEffect(() => {
+    if (handoversData?.handovers) {
+      setHandovers(handoversData.handovers);
+      setUseRealData(true);
+      setLoading(false);
+    }
+  }, [handoversData]);
+
+  // Update loading state from API
+  useEffect(() => {
+    if (isLoading && !useRealData) {
+      setLoading(true);
+    }
+  }, [isLoading, useRealData]);
   
   // Detail View State
   const [detailOpen, setDetailOpen] = useState(false);

@@ -18,8 +18,9 @@ import {
   Bell, Eye, Edit, Plus, Calendar, ArrowUpRight, Send, Mail,
   Building2, Shield, FileSignature, AlertCircle, CheckCircle2,
   XCircle, RefreshCw, Download, Upload, MessageSquare, Phone,
-  Gavel, FileCheck, FileWarning, ClipboardList, Search
+  Gavel, FileCheck, FileWarning, ClipboardList, Search, Loader2
 } from 'lucide-react';
+import { useAgreements, useKYCTasks } from '@/hooks/use-erp-api';
 
 const cn = (...classes: (string | boolean | undefined)[]) => classes.filter(Boolean).join(' ');
 
@@ -122,13 +123,42 @@ export function LegalManagerPortal() {
   const [selectedKYC, setSelectedKYC] = useState<typeof mockKYCQueue[0] | null>(null);
   const [selectedDispute, setSelectedDispute] = useState<typeof mockDisputes[0] | null>(null);
   const [selectedNotice, setSelectedNotice] = useState<typeof mockNotices[0] | null>(null);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: agreementsData, isLoading: agreementsLoading } = useAgreements({ limit: 50 });
+  const { data: kycData, isLoading: kycLoading } = useKYCTasks({ limit: 50 });
+
+  const isLoading = agreementsLoading || kycLoading;
+
+  // Use real data when available
+  const agreements = useRealData && agreementsData?.agreements ? agreementsData.agreements : mockAgreements;
+  const kycTasks = useRealData && kycData?.tasks ? kycData.tasks : mockKYCQueue;
+
+  // Enable real data when APIs have loaded
+  React.useEffect(() => {
+    if (agreementsData || kycData) {
+      setUseRealData(true);
+    }
+  }, [agreementsData, kycData]);
 
   // Calculate stats
-  const agreementsPending = mockAgreements.filter(a => !['COMPLETED', 'REGISTERED'].includes(a.status)).length;
-  const kycPending = mockKYCQueue.filter(k => k.overallStatus === 'PENDING' || k.overallStatus === 'IN_PROGRESS').length;
+  const agreementsPending = agreements.filter((a: { status: string }) => !['COMPLETED', 'REGISTERED'].includes(a.status)).length;
+  const kycPending = kycTasks.filter((k: { overallStatus?: string; status?: string }) => 
+    k.overallStatus === 'PENDING' || k.overallStatus === 'IN_PROGRESS' || k.status === 'PENDING'
+  ).length;
   const activeDisputes = mockDisputes.filter(d => d.status !== 'RESOLVED').length;
   const compliantItems = mockComplianceItems.filter(c => c.status === 'COMPLIANT').length;
   const reraComplianceScore = Math.round((compliantItems / mockComplianceItems.length) * 100);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const getAgreementStatusColor = (status: string) => {
     switch (status) {

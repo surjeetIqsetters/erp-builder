@@ -35,6 +35,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useWhatsAppAnalytics, useWhatsAppAutomations } from '@/hooks/use-erp-api';
+import { Loader2 } from 'lucide-react';
 import {
   MessageCircle,
   Send,
@@ -650,11 +652,28 @@ export function WhatsAppIntegration() {
   const [selectedConversation, setSelectedConversation] = useState<WhatsAppConversation | null>(null);
   const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
   const [newMessage, setNewMessage] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [analytics, setAnalytics] = useState<WhatsAppAnalytics>(mockAnalytics);
   const [conversations, setConversations] = useState<WhatsAppConversation[]>(mockConversations);
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>(mockTemplates);
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>(mockAutomationRules);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from APIs
+  const { data: analyticsData, isLoading: analyticsLoading } = useWhatsAppAnalytics();
+  const { data: automationsData, isLoading: automationsLoading } = useWhatsAppAutomations();
+
+  const isLoading = analyticsLoading || automationsLoading;
+
+  // Update data when API loads
+  React.useEffect(() => {
+    if (analyticsData) {
+      setAnalytics(analyticsData);
+      setUseRealData(true);
+    }
+    if (automationsData?.automations) {
+      setAutomationRules(automationsData.automations);
+    }
+  }, [analyticsData, automationsData]);
   
   // Dialog states
   const [showSendMessageDialog, setShowSendMessageDialog] = useState(false);

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useSupportTickets, useCreateSupportTicket, type SupportTicket } from '@/hooks/use-erp-api';
 import {
   Headphones, Search, Plus, Filter, MoreHorizontal, Eye, Edit, Trash2,
   Phone, Mail, AlertTriangle, CheckCircle, Clock, MessageSquare, Send,
@@ -66,17 +68,74 @@ const categoryBreakdown = [
   { category: 'Others', count: 38, color: 'bg-gray-500' },
 ];
 
+// Unified ticket type for display
+interface UnifiedTicket {
+  id: string;
+  subject: string;
+  customer: string;
+  category: string;
+  priority: string;
+  status: string;
+  assignedTo: string;
+  createdAt: string;
+  lastUpdate: string;
+  messages: number;
+}
+
 export default function SupportTickets() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
-  const [selectedTicket, setSelectedTicket] = useState<typeof mockTickets[0] | null>(null);
+  const [selectedTicket, setSelectedTicket] = useState<UnifiedTicket | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [newTicketOpen, setNewTicketOpen] = useState(false);
   const [replyMessage, setReplyMessage] = useState('');
+  const [tickets, setTickets] = useState<UnifiedTicket[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: ticketsData, isLoading } = useSupportTickets({
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    limit: 50
+  });
+
+  // Update data when API loads
+  useEffect(() => {
+    if (ticketsData?.tickets) {
+      const mappedTickets: UnifiedTicket[] = ticketsData.tickets.map((t: any) => ({
+        id: t.ticketNumber || t.id,
+        subject: t.subject,
+        customer: t.customer?.name || 'Unknown',
+        category: t.category,
+        priority: t.priority,
+        status: t.status,
+        assignedTo: t.assignedTo?.name || 'Unassigned',
+        createdAt: t.createdAt,
+        lastUpdate: t.updatedAt || t.createdAt,
+        messages: 0,
+      }));
+      setTickets(mappedTickets);
+      setUseRealData(true);
+    }
+  }, [ticketsData]);
+
+  // Map mock data to unified type
+  const mockUnified: UnifiedTicket[] = mockTickets.map(t => ({
+    id: t.id,
+    subject: t.subject,
+    customer: t.customer,
+    category: t.category,
+    priority: t.priority,
+    status: t.status,
+    assignedTo: t.assignedTo,
+    createdAt: t.createdAt,
+    lastUpdate: t.lastUpdate,
+    messages: t.messages,
+  }));
 
   // Filter tickets
-  const filteredTickets = mockTickets.filter(ticket => {
+  const sourceTickets = useRealData ? tickets : mockUnified;
+  const filteredTickets = sourceTickets.filter(ticket => {
     const matchesSearch = ticket.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           ticket.customer.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           ticket.id.toLowerCase().includes(searchQuery.toLowerCase());
@@ -105,6 +164,20 @@ export default function SupportTickets() {
       default: return 'bg-gray-100 text-gray-700';
     }
   };
+
+  // Loading skeleton
+  if (isLoading && !useRealData) {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[...Array(4)].map((_, i) => (
+            <Skeleton key={i} className="h-24 w-full" />
+          ))}
+        </div>
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

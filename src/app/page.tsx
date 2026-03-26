@@ -486,44 +486,50 @@ export default function ERPDashboard() {
 
   // Main Dashboard
   return (
-    <div className="flex min-h-screen bg-gray-50 dark:bg-gray-900">
-      {/* Sidebar */}
-      <AppSidebar
-        isOpen={sidebarOpen}
-        onToggle={() => setSidebarOpen(!sidebarOpen)}
-        favorites={sidebarMenuItems.favorites}
-        dashboards={sidebarMenuItems.dashboards}
-        pages={sidebarMenuItems.pages}
-        activeModule={activeModule}
-        onModuleChange={setActiveModule}
-        onLogout={handleLogout}
-      />
-
-      {/* Main Content */}
-      <main className="flex-1 flex flex-col min-h-screen w-full lg:w-auto">
-        {/* Header */}
-        <AppHeader
-          user={user}
-          darkMode={darkMode}
-          onToggleDarkMode={() => setDarkMode(!darkMode)}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
+    <div className="flex h-screen overflow-hidden bg-gray-50 dark:bg-gray-950">
+      {/* Sidebar - Independent scroll container */}
+      <div className="flex-shrink-0 h-full">
+        <AppSidebar
+          isOpen={sidebarOpen}
+          onToggle={() => setSidebarOpen(!sidebarOpen)}
+          favorites={sidebarMenuItems.favorites}
+          dashboards={sidebarMenuItems.dashboards}
+          pages={sidebarMenuItems.pages}
           activeModule={activeModule}
-          onOpenSidebar={() => setSidebarOpen(true)}
-          onLogout={handleLogout}
-          onOpenCommand={() => setCommandOpen(true)}
-          notificationCount={dashboardStats?.tasks.pending || 0}
-        />
-
-        {/* Content Area */}
-        <DashboardContent
-          activeModule={activeModule}
-          dataLoading={dataLoading}
-          dashboardStats={dashboardStats}
-          user={user}
-          roleAccess={roleAccess}
           onModuleChange={setActiveModule}
+          onLogout={handleLogout}
         />
+      </div>
+
+      {/* Main Content - Independent scroll container */}
+      <main className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
+        {/* Header - Fixed */}
+        <div className="flex-shrink-0">
+          <AppHeader
+            user={user}
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode(!darkMode)}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            activeModule={activeModule}
+            onOpenSidebar={() => setSidebarOpen(true)}
+            onLogout={handleLogout}
+            onOpenCommand={() => setCommandOpen(true)}
+            notificationCount={dashboardStats?.tasks.pending || 0}
+          />
+        </div>
+
+        {/* Content Area - Scrollable */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden scroll-smooth">
+          <DashboardContent
+            activeModule={activeModule}
+            dataLoading={dataLoading}
+            dashboardStats={dashboardStats}
+            user={user}
+            roleAccess={roleAccess}
+            onModuleChange={setActiveModule}
+          />
+        </div>
       </main>
     </div>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,11 +20,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Skeleton } from '@/components/ui/skeleton';
 import { 
   Users, Plus, Search, Phone, Mail, Calendar, Building2, Target,
   TrendingUp, MessageSquare, Eye, Edit, Clock, CheckCircle2,
-  XCircle, AlertCircle, UserPlus, Send, MoreHorizontal
+  XCircle, AlertCircle, UserPlus, Send, MoreHorizontal, Loader2
 } from 'lucide-react';
+import { useLeads, useDashboardStats } from '@/hooks/use-erp-api';
 
 interface Lead {
   id: string;
@@ -147,13 +149,50 @@ const STAGE_CONFIG: Record<string, { label: string; color: string }> = {
 };
 
 export function MyLeadsPage() {
-  const [leads, setLeads] = useState<Lead[]>(MOCK_LEADS);
+  const [localLeads, setLocalLeads] = useState<Lead[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
+
+  // Fetch real data from API
+  const { data: leadsData, isLoading } = useLeads({
+    status: statusFilter !== 'all' ? statusFilter : undefined,
+    limit: 50,
+  });
+  const { data: dashboardStats } = useDashboardStats();
+
+  // Update leads when API data loads
+  useEffect(() => {
+    if (leadsData?.leads) {
+      const mappedLeads: Lead[] = leadsData.leads.map((l: any) => ({
+        id: l.id,
+        name: l.name,
+        email: l.email,
+        phone: l.phone || '',
+        status: l.status || 'NEW',
+        stage: l.stage || 'PROSPECT',
+        priority: l.priority || 'MEDIUM',
+        source: l.source || 'Unknown',
+        project: l.projectName || l.project?.name,
+        budgetMin: l.budgetMin,
+        budgetMax: l.budgetMax,
+        preferredSize: l.preferredSize,
+        notes: l.notes,
+        nextFollowUp: l.nextFollowUp,
+        lastContactedAt: l.lastContactedAt,
+        createdAt: l.createdAt,
+      }));
+      setLocalLeads(mappedLeads);
+      setUseRealData(true);
+    }
+  }, [leadsData]);
+
+  // Use real data or fallback to mock
+  const leads = useRealData ? localLeads : MOCK_LEADS;
   
   const [formData, setFormData] = useState({
     name: '',
@@ -200,7 +239,7 @@ export function MyLeadsPage() {
       notes: formData.notes,
       createdAt: new Date().toISOString().split('T')[0],
     };
-    setLeads([newLead, ...leads]);
+    setLocalLeads([newLead, ...leads]);
     setCreateDialogOpen(false);
     setFormData({ name: '', email: '', phone: '', source: '', project: '', budgetMin: '', budgetMax: '', preferredSize: '', notes: '' });
   };

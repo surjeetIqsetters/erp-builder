@@ -53,6 +53,8 @@ import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
+import { useCustomerDocuments } from '@/hooks/use-erp-api';
+import { Loader2 } from 'lucide-react';
 import {
   FileText,
   Upload,
@@ -941,20 +943,50 @@ export default function DocumentsPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedDocument, setSelectedDocument] = useState<Document | null>(null);
+  const [documents, setDocuments] = useState<Document[]>(mockDocuments);
+  const [useRealData, setUseRealData] = useState(false);
   const { toast } = useToast();
 
+  // Fetch real data from API (using empty string as default customerId)
+  const { data: documentsData, isLoading } = useCustomerDocuments('');
+
+  // Update documents when API data loads
+  React.useEffect(() => {
+    if (documentsData?.documents && documentsData.documents.length > 0) {
+      const apiDocuments = documentsData.documents.map((d: { id: string; name: string; category?: string; status?: string; createdAt: string; customerName?: string; projectName?: string; tags?: string[] }) => ({
+        id: d.id,
+        name: d.name,
+        category: d.category || 'OTHER',
+        status: d.status || 'PENDING',
+        uploadedAt: d.createdAt,
+        customerName: d.customerName,
+        projectName: d.projectName,
+        tags: d.tags || [],
+      }));
+      setDocuments(apiDocuments);
+      setUseRealData(true);
+    }
+  }, [documentsData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
+
   // Filter documents
-  const filteredDocuments = useMemo(() => {
-    return mockDocuments.filter(d => {
-      const matchesSearch = d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (d.customerName?.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (d.projectName?.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        d.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase()));
-      const matchesCategory = categoryFilter === 'all' || d.category === categoryFilter;
-      const matchesStatus = statusFilter === 'all' || d.status === statusFilter;
-      return matchesSearch && matchesCategory && matchesStatus;
-    });
-  }, [searchQuery, categoryFilter, statusFilter]);
+  const filteredDocuments = documents.filter(d => {
+    const matchesSearch = d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (d.customerName?.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (d.projectName?.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      d.tags.some(t => t.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesCategory = categoryFilter === 'all' || d.category === categoryFilter;
+    const matchesStatus = statusFilter === 'all' || d.status === statusFilter;
+    return matchesSearch && matchesCategory && matchesStatus;
+  });
 
   // Documents by category for category tab
   const documentsByCategory = useMemo(() => {

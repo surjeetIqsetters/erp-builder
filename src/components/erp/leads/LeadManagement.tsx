@@ -5,7 +5,7 @@
 // Comprehensive lead lifecycle management
 // ============================================
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,7 +17,8 @@ import {
   Building, DollarSign, Clock, CheckCircle, XCircle, AlertTriangle,
   Edit, Trash2, Eye, RefreshCw, ChevronRight, ArrowRight, User,
   Target, TrendingUp, Activity, PhoneCall, Video, MessageSquare,
-  FileText, Send, MoreHorizontal, UserPlus, Building2, MessageCircle
+  FileText, Send, MoreHorizontal, UserPlus, Building2, MessageCircle,
+  Loader2
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Progress } from '@/components/ui/progress';
@@ -32,6 +33,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Slider } from '@/components/ui/slider';
+import { useLeads, useProjects, useCustomers, useSalesReport, useDashboardStats } from '@/hooks/use-erp-api';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/hooks/use-toast';
 
 // Types
 interface Lead {
@@ -314,9 +318,10 @@ const OUTCOME_COLORS: Record<string, string> = {
 export function LeadManagement() {
   // State
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [loading, setLoading] = useState(false);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [activeView, setActiveView] = useState<'list' | 'kanban' | 'detail'>('list');
+  const [useRealData, setUseRealData] = useState(false);
+  const { toast } = useToast();
   
   // Filters
   const [filters, setFilters] = useState({
@@ -377,6 +382,25 @@ export function LeadManagement() {
     nextActionDate: '',
   });
   const [submittingActivity, setSubmittingActivity] = useState(false);
+
+  // Fetch real data from API hooks
+  const { data: leadsData, isLoading: leadsLoading, refetch: refetchLeads } = useLeads({
+    status: filters.status !== 'all' ? filters.status : undefined,
+    priority: filters.priority !== 'all' ? filters.priority : undefined,
+    limit: 100,
+  });
+  const { data: projectsData } = useProjects();
+  const { data: dashboardStats } = useDashboardStats();
+
+  const loading = leadsLoading;
+
+  // Update leads when API data loads
+  useEffect(() => {
+    if (leadsData?.leads) {
+      setLeads(leadsData.leads as unknown as Lead[]);
+      setUseRealData(true);
+    }
+  }, [leadsData]);
 
   // Fetch timeline activities
   const fetchTimelineActivities = useCallback(async (leadId: string) => {
@@ -440,31 +464,28 @@ export function LeadManagement() {
     }
   }, [selectedLead?.id, fetchTimelineActivities]);
 
-  // Fetch leads
+  // Use refetchLeads from hook, fallback to direct fetch
   const fetchLeads = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (filters.status !== 'all') params.append('status', filters.status);
-      if (filters.stage !== 'all') params.append('stage', filters.stage);
-      if (filters.source !== 'all') params.append('source', filters.source);
-      if (filters.priority !== 'all') params.append('priority', filters.priority);
-      
-      const response = await fetch(`/api/erp?module=leads&${params.toString()}`);
-      const data = await response.json();
-      if (data.success) {
-        setLeads(data.data);
+    if (useRealData) {
+      refetchLeads();
+    } else {
+      try {
+        const params = new URLSearchParams();
+        if (filters.status !== 'all') params.append('status', filters.status);
+        if (filters.stage !== 'all') params.append('stage', filters.stage);
+        if (filters.source !== 'all') params.append('source', filters.source);
+        if (filters.priority !== 'all') params.append('priority', filters.priority);
+        
+        const response = await fetch(`/api/erp?module=leads&${params.toString()}`);
+        const data = await response.json();
+        if (data.success) {
+          setLeads(data.data);
+        }
+      } catch (error) {
+        console.error('Error fetching leads:', error);
       }
-    } catch (error) {
-      console.error('Error fetching leads:', error);
-    } finally {
-      setLoading(false);
     }
-  }, [filters]);
-
-  useEffect(() => {
-    fetchLeads();
-  }, [fetchLeads]);
+  }, [useRealData, refetchLeads, filters]);
 
   // Create lead
   const createLead = async () => {
@@ -591,10 +612,38 @@ export function LeadManagement() {
     lost: leads.filter(l => l.status === 'LOST').length,
   };
 
+  // Loading skeleton
+  if (loading && !useRealData) {
+    return (
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+          {[...Array(6)].map((_, i) => (
+            <Skeleton key={i} className="h-20 w-full" />
+          ))}
+        </div>
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      {/* Header Stats */}
+      {/* Header Stats with API Data */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        {useRealData && dashboardStats && (
+          <Card className="bg-gradient-to-br from-blue-500 to-blue-600 text-white">
+            <CardContent className="pt-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-blue-100">Total Leads</p>
+                  <p className="text-2xl font-bold">{dashboardStats.leads?.total || stats.total}</p>
+                </div>
+                <Target className="h-8 w-8 text-blue-200" />
+              </div>
+            </CardContent>
+          </Card>
+        )}
         <Card className="hover:shadow-md transition-shadow">
           <CardContent className="pt-4">
             <div className="flex items-center justify-between">

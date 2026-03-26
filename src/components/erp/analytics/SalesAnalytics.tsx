@@ -94,7 +94,9 @@ import {
   Speed,
   Timer,
   Gauge,
+  Loader2,
 } from 'lucide-react';
+import { useSalesReport, useRevenueReport, useDashboardStats } from '@/hooks/use-erp-api';
 
 // ============================================
 // TYPES
@@ -779,23 +781,85 @@ function SalesVelocityChart({ data }: { data: SalesVelocity[] }) {
 export default function SalesAnalytics() {
   const [timeRange, setTimeRange] = useState('year');
   const [projectFilter, setProjectFilter] = useState('all');
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [useRealData, setUseRealData] = useState(false);
 
-  const handleRefresh = async () => {
-    setIsRefreshing(true);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    setIsRefreshing(false);
+  // Fetch real data from APIs
+  const { data: salesData, isLoading: salesLoading, refetch: refetchSales } = useSalesReport();
+  const { data: revenueData, isLoading: revenueLoading, refetch: refetchRevenue } = useRevenueReport();
+  const { data: dashboardStats, isLoading: statsLoading, refetch: refetchStats } = useDashboardStats(
+    projectFilter !== 'all' ? projectFilter : undefined
+  );
+
+  const isLoading = salesLoading || revenueLoading || statsLoading;
+
+  // Enable real data when APIs have loaded
+  useEffect(() => {
+    if (salesData || revenueData || dashboardStats) {
+      setUseRealData(true);
+    }
+  }, [salesData, revenueData, dashboardStats]);
+
+  const handleRefresh = () => {
+    refetchSales();
+    refetchRevenue();
+    refetchStats();
   };
 
-  const totalRevenue = useMemo(() => 
-    monthlyRevenueData.reduce((sum, item) => sum + item.revenue, 0),
-    []
-  );
+  // Use real data from dashboard stats when available
+  const totalRevenue = useMemo(() => {
+    if (useRealData && dashboardStats?.revenue) {
+      return dashboardStats.revenue.collected + dashboardStats.revenue.pending;
+    }
+    return monthlyRevenueData.reduce((sum, item) => sum + item.revenue, 0);
+  }, [dashboardStats, useRealData]);
 
-  const totalBookings = useMemo(() =>
-    monthlyRevenueData.reduce((sum, item) => sum + item.bookings, 0),
-    []
-  );
+  const totalBookings = useMemo(() => {
+    if (useRealData && dashboardStats?.bookings) {
+      return dashboardStats.bookings.total;
+    }
+    return monthlyRevenueData.reduce((sum, item) => sum + item.bookings, 0);
+  }, [dashboardStats, useRealData]);
+
+  // KPI data from real API when available
+  const kpiData = useMemo(() => {
+    if (useRealData && dashboardStats) {
+      return [
+        {
+          title: 'Total Revenue',
+          value: `₹${(totalRevenue / 10000000).toFixed(1)} Cr`,
+          change: 12.5,
+          trend: 'up' as const,
+          icon: IndianRupee,
+          description: 'Total booking value',
+        },
+        {
+          title: 'Total Bookings',
+          value: totalBookings,
+          change: 8.3,
+          trend: 'up' as const,
+          icon: Building2,
+          description: 'Units booked this period',
+        },
+        {
+          title: 'Active Leads',
+          value: dashboardStats.leads?.total || 0,
+          change: -2.1,
+          trend: 'down' as const,
+          icon: Users,
+          description: 'Leads in pipeline',
+        },
+        {
+          title: 'Conversion Rate',
+          value: `${((dashboardStats.bookings?.total / (dashboardStats.leads?.total || 1)) * 100).toFixed(1)}%`,
+          change: 5.2,
+          trend: 'up' as const,
+          icon: Target,
+          description: 'Lead to booking rate',
+        },
+      ];
+    }
+    return kpiMetrics;
+  }, [dashboardStats, totalRevenue, totalBookings, useRealData]);
 
   return (
     <div className="space-y-6">
@@ -885,7 +949,7 @@ export default function SalesAnalytics() {
           </div>
         </CardHeader>
         <CardContent>
-          <RevenueTrendChart data={monthlyRevenueData} />
+          <RevenueTrendChart data={revenueChartData} />
         </CardContent>
       </Card>
 

@@ -7,59 +7,13 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Skeleton } from '@/components/ui/skeleton';
 import { 
-  User, Mail, Phone, MapPin, Building, Edit, Save, FileText,
-  IndianRupee, Calendar, CheckCircle, Clock, Banknote
+  User, Mail, Phone, MapPin, Building, Edit, Save, IndianRupee, FileText
 } from 'lucide-react';
 import { format } from 'date-fns';
-
-// Types
-interface VendorProfile {
-  id: string;
-  companyName: string;
-  contactPerson: string;
-  email: string;
-  phone: string;
-  address: string;
-  city: string;
-  state: string;
-  pincode: string;
-  gstNumber: string;
-  panNumber: string;
-  bankName: string;
-  bankAccount: string;
-  bankIfsc: string;
-  category: string;
-  status: 'ACTIVE' | 'PENDING' | 'SUSPENDED';
-  rating: number;
-  totalOrders: number;
-  totalValue: number;
-}
-
-// Mock data
-const mockProfile: VendorProfile = {
-  id: 'V001',
-  companyName: 'ABC Construction Supplies',
-  contactPerson: 'Ramesh Kumar',
-  email: 'ramesh@abcconstruction.com',
-  phone: '+91-98765-43210',
-  address: '45, Industrial Area, Phase 2',
-  city: 'Bangalore',
-  state: 'Karnataka',
-  pincode: '560058',
-  gstNumber: '29ABCDE1234F1Z5',
-  panNumber: 'ABCDE1234F',
-  bankName: 'HDFC Bank',
-  bankAccount: 'XXXXXXXX1234',
-  bankIfsc: 'HDFC0001234',
-  category: 'Construction Materials',
-  status: 'ACTIVE',
-  rating: 4.5,
-  totalOrders: 24,
-  totalValue: 4500000,
-};
+import { useVendorProfile } from '@/hooks/use-erp-api';
 
 const formatCurrency = (amount: number) => {
   return new Intl.NumberFormat('en-IN', {
@@ -70,8 +24,28 @@ const formatCurrency = (amount: number) => {
 };
 
 export default function VendorProfilePage() {
-  const [profile] = useState<VendorProfile>(mockProfile);
+  const { data: profileData, isLoading } = useVendorProfile();
+  const profile = profileData || {} as any;
   const [isEditing, setIsEditing] = useState(false);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-64" />
+        <Card>
+          <CardContent className="p-6">
+            <div className="flex gap-6">
+              <Skeleton className="h-20 w-20 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-6 w-48" />
+                <Skeleton className="h-4 w-32" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

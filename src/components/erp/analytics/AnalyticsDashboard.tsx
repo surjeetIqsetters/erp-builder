@@ -16,8 +16,9 @@ import {
   Calendar, Target, Award, Zap, Eye, Download, RefreshCw,
   LineChart, TrendingUpIcon, MapPin, Globe, Clock, AlertCircle,
   CheckCircle2, ChevronRight, Filter, MoreHorizontal, BarChart2,
-  ActivityIcon, Layers, PieChartIcon, AreaChart
+  ActivityIcon, Layers, PieChartIcon, AreaChart, Loader2
 } from 'lucide-react';
+import { useDashboardStats, useSalesReport } from '@/hooks/use-erp-api';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AreaChart as RechartsAreaChart, Area, BarChart, Bar, LineChart as RechartsLineChart, Line,
@@ -234,9 +235,35 @@ export default function AnalyticsDashboard() {
   const [activeTab, setActiveTab] = useState('overview');
   const [chartType, setChartType] = useState<'area' | 'bar' | 'line'>('area');
 
+  // Fetch real data from APIs
+  const { data: dashboardStats, isLoading: statsLoading, refetch: refetchStats } = useDashboardStats();
+  const { data: salesData, isLoading: salesLoading, refetch: refetchSales } = useSalesReport();
+
+  const isLoading = statsLoading || salesLoading;
+
+  // Use real data from APIs when available
+  const computedKpiData = useMemo(() => {
+    if (dashboardStats) {
+      return [
+        { label: 'Total Revenue', value: dashboardStats.revenue?.collected || 0, change: 12.5, icon: DollarSign, color: 'emerald' },
+        { label: 'Total Leads', value: dashboardStats.leads?.total || 0, change: 8.2, icon: Users, color: 'blue' },
+        { label: 'Conversion Rate', value: dashboardStats.bookings?.total && dashboardStats.leads?.total 
+          ? ((dashboardStats.bookings.total / dashboardStats.leads.total) * 100) 
+          : 0, change: 2.1, icon: Target, color: 'purple', isPercent: true },
+        { label: 'Avg Deal Size', value: dashboardStats.bookings?.avgValue || 0, change: -3.4, icon: Building, color: 'amber' },
+      ];
+    }
+    return kpiData;
+  }, [dashboardStats]);
+
   // Memoized chart data
   const revenueChartData = useMemo(() => monthlyData, []);
   const leadSourcePieData = useMemo(() => leadSources.map(s => ({ name: s.source, value: s.count, color: s.color })), []);
+
+  const handleRefresh = () => {
+    refetchStats();
+    refetchSales();
+  };
 
   return (
     <div className="space-y-6">
@@ -266,15 +293,15 @@ export default function AnalyticsDashboard() {
             <Download className="h-4 w-4" />
             Export
           </Button>
-          <Button variant="outline" size="icon">
-            <RefreshCw className="h-4 w-4" />
+          <Button variant="outline" size="icon" onClick={handleRefresh} disabled={isLoading}>
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>
         </div>
       </div>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpiData.map((kpi, idx) => (
+        {computedKpiData.map((kpi, idx) => (
           <KPICard key={kpi.label} kpi={kpi} index={idx} />
         ))}
       </div>

@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { format, formatDistanceToNow, isPast, isToday, isTomorrow, addDays } from 'date-fns';
+import { useLead, useProjects, useCustomers } from '@/hooks/use-erp-api';
+import { useToast } from '@/hooks/use-toast';
 
 // Types
 interface Lead {
@@ -350,9 +352,13 @@ export function LeadDetailPage({ leadId, onBack, onEdit, onConvert, onTransfer }
   // State
   const [lead, setLead] = useState<Lead | null>(null);
   const [activities, setActivities] = useState<LeadActivity[]>([]);
-  const [loading, setLoading] = useState(true);
   const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
+  const [useRealData, setUseRealData] = useState(false);
+  const { toast } = useToast();
+
+  // Fetch lead data using hook
+  const { data: leadData, isLoading: leadLoading, refetch: refetchLead } = useLead(leadId);
   
   // Dialog states
   const [addActivityOpen, setAddActivityOpen] = useState(false);
@@ -383,22 +389,32 @@ export function LeadDetailPage({ leadId, onBack, onEdit, onConvert, onTransfer }
   const [lostReason, setLostReason] = useState('');
   const [submittingLost, setSubmittingLost] = useState(false);
 
-  // Fetch lead data
-  const fetchLead = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await fetch(`/api/leads/${leadId}`);
-      const data = await response.json();
-      if (data.success) {
-        setLead(data.data);
-        setActivities(data.data.activities || []);
-      }
-    } catch (error) {
-      console.error('Error fetching lead:', error);
-    } finally {
-      setLoading(false);
+  // Update lead when API data loads
+  useEffect(() => {
+    if (leadData) {
+      setLead(leadData as unknown as Lead);
+      setActivities((leadData as any).activities || []);
+      setUseRealData(true);
     }
-  }, [leadId]);
+  }, [leadData]);
+
+  // Fetch lead data (fallback for non-hook)
+  const fetchLead = useCallback(async () => {
+    if (useRealData) {
+      refetchLead();
+    } else {
+      try {
+        const response = await fetch(`/api/leads/${leadId}`);
+        const data = await response.json();
+        if (data.success) {
+          setLead(data.data);
+          setActivities(data.data.activities || []);
+        }
+      } catch (error) {
+        console.error('Error fetching lead:', error);
+      }
+    }
+  }, [leadId, useRealData, refetchLead]);
 
   // Fetch activities
   const fetchActivities = useCallback(async () => {
@@ -548,7 +564,7 @@ export function LeadDetailPage({ leadId, onBack, onEdit, onConvert, onTransfer }
   };
 
   // Loading state
-  if (loading) {
+  if (leadLoading) {
     return <LeadDetailSkeleton />;
   }
 

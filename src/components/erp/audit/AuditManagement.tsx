@@ -49,6 +49,8 @@ import {
   ArrowUpDown
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useAuditLogs, type AuditLog as ApiAuditLog } from '@/hooks/use-erp-api';
+import { Skeleton } from '@/components/ui/skeleton';
 
 // ============================================
 // TYPES
@@ -143,13 +145,51 @@ export function AuditManagement() {
   const [moduleFilter, setModuleFilter] = useState('all');
   const [actionFilter, setActionFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
-  const [logs] = useState<AuditLog[]>(mockAuditLogs);
-  const [stats] = useState<AuditStatistics>(mockStats);
+  const [localLogs, setLocalLogs] = useState<AuditLog[]>([]);
+  const [useRealData, setUseRealData] = useState(false);
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<'createdAt' | 'action' | 'module'>('createdAt');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const { toast } = useToast();
+
+  // Fetch real data from API
+  const { data: auditData, isLoading } = useAuditLogs({
+    module: moduleFilter !== 'all' ? moduleFilter : undefined,
+    action: actionFilter !== 'all' ? actionFilter : undefined,
+    limit: 50,
+  });
+
+  // Update data when API loads
+  useEffect(() => {
+    if (auditData?.logs) {
+      const mappedLogs: AuditLog[] = auditData.logs.map((log: ApiAuditLog) => ({
+        id: log.id,
+        userId: log.userId,
+        userName: log.user?.name || 'Unknown',
+        action: log.action,
+        module: log.module,
+        entityType: log.entityType,
+        entityId: log.entityId,
+        ipAddress: log.ipAddress,
+        createdAt: log.createdAt,
+      }));
+      setLocalLogs(mappedLogs);
+      setUseRealData(true);
+    }
+  }, [auditData]);
+
+  // Use real data or fallback to mock
+  const logs = useRealData ? localLogs : mockAuditLogs;
+  const stats: AuditStatistics = useRealData ? {
+    total: localLogs.length,
+    byAction: {},
+    byModule: {},
+    byUser: {},
+    errorRate: 0,
+    avgDuration: 0,
+    recentActivity: localLogs.slice(0, 5).map(l => ({ date: l.createdAt, count: 1 })),
+  } : mockStats;
 
   // ============================================
   // COMPUTED VALUES

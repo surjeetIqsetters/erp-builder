@@ -53,6 +53,8 @@ import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
+import { useAgreements } from '@/hooks/use-erp-api';
+import { Loader2 } from 'lucide-react';
 import {
   FileText,
   FileSignature,
@@ -911,19 +913,49 @@ export default function AgreementsPage() {
   const [generateOpen, setGenerateOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectedAgreement, setSelectedAgreement] = useState<Agreement | null>(null);
+  const [agreements, setAgreements] = useState<Agreement[]>(mockAgreements);
+  const [useRealData, setUseRealData] = useState(false);
   const { toast } = useToast();
 
+  // Fetch real data from API
+  const { data: agreementsData, isLoading, refetch: refetchAgreements } = useAgreements({ limit: 50 });
+
+  // Update agreements when API data loads
+  React.useEffect(() => {
+    if (agreementsData?.agreements && agreementsData.agreements.length > 0) {
+      const apiAgreements = agreementsData.agreements.map((a: { id: string; agreementNumber?: string; customerName?: string; projectName?: string; type: string; status: string; createdAt: string; dueDate?: string }) => ({
+        id: a.id,
+        agreementNumber: a.agreementNumber || `AGR-${a.id}`,
+        customerName: a.customerName || 'Customer',
+        projectName: a.projectName || 'Project',
+        type: a.type,
+        status: a.status,
+        createdAt: a.createdAt,
+        dueDate: a.dueDate,
+      }));
+      setAgreements(apiAgreements);
+      setUseRealData(true);
+    }
+  }, [agreementsData]);
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
+
   // Filter agreements
-  const filteredAgreements = useMemo(() => {
-    return mockAgreements.filter(a => {
-      const matchesSearch = a.agreementNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        a.projectName.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesStatus = statusFilter === 'all' || a.status === statusFilter;
-      const matchesType = typeFilter === 'all' || a.type === typeFilter;
-      return matchesSearch && matchesStatus && matchesType;
-    });
-  }, [searchQuery, statusFilter, typeFilter]);
+  const filteredAgreements = agreements.filter(a => {
+    const matchesSearch = a.agreementNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      a.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      a.projectName.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesStatus = statusFilter === 'all' || a.status === statusFilter;
+    const matchesType = typeFilter === 'all' || a.type === typeFilter;
+    return matchesSearch && matchesStatus && matchesType;
+  });
 
   const handleAction = (action: string, agreement: Agreement) => {
     setSelectedAgreement(agreement);

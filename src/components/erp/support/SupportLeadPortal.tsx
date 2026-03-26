@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { Loader2 } from 'lucide-react';
+import { useSupportTickets } from '@/hooks/use-erp-api';
 import {
   Card,
   CardContent,
@@ -508,14 +510,36 @@ function SupportLeadPortal() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPriority, setFilterPriority] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [useRealData, setUseRealData] = useState(false);
+
+  // Fetch real data from API
+  const { data: ticketsData, isLoading, refetch: refetchTickets } = useSupportTickets({ limit: 50 });
+
+  // Enable real data when API has loaded
+  useEffect(() => {
+    if (ticketsData) {
+      setUseRealData(true);
+    }
+  }, [ticketsData]);
 
   // Calculate stats
   const stats = {
-    openTickets: mockTickets.filter(t => t.status === 'open' || t.status === 'in_progress').length,
+    openTickets: useRealData && ticketsData?.tickets 
+      ? ticketsData.tickets.filter((t: { status: string }) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length
+      : mockTickets.filter(t => t.status === 'open' || t.status === 'in_progress').length,
     avgResolutionTime: '3.2 hrs',
     customerSatisfaction: 89,
     escalations: mockEscalations.filter(e => e.status === 'pending').length,
   };
+
+  // Show loading only on initial load
+  if (isLoading && !useRealData) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
+      </div>
+    );
+  }
 
   const unreadNotifications = notifications.filter(n => !n.read).length;
 
